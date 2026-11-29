@@ -14,6 +14,7 @@ namespace Objc.Dap
     /// </summary>
     public partial class DebugAdapterProxy
     {
+        private readonly LldbDapOptions lldbDapOptions;
         private readonly DebugAdapterOptions options;
         private readonly IProcessLauncher processLauncher;
         private readonly ILogger<DebugAdapterProxy> logger;
@@ -46,8 +47,9 @@ namespace Objc.Dap
         /// <param name="processLauncher">The launcher used to start the <c>lldb-dap</c> process.</param>
         /// <param name="logger">The logger to use for logging debug information.</param>
         /// <exception cref="ArgumentNullException">Thrown if <paramref name="options"/>, <paramref name="processLauncher"/> or <paramref name="logger"/> is null.</exception>
-        public DebugAdapterProxy(DebugAdapterOptions options, IProcessLauncher processLauncher, ILogger<DebugAdapterProxy> logger)
+        public DebugAdapterProxy(LldbDapOptions lldbDapOptions, DebugAdapterOptions options, IProcessLauncher processLauncher, ILogger<DebugAdapterProxy> logger)
         {
+            this.lldbDapOptions = lldbDapOptions ?? throw new ArgumentNullException(nameof(lldbDapOptions));
             this.options = options ?? throw new ArgumentNullException(nameof(options));
             this.processLauncher = processLauncher ?? throw new ArgumentNullException(nameof(processLauncher));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -68,7 +70,7 @@ namespace Objc.Dap
             // RunLoop is asynchronous.
             this.LogTools();
 
-            var startInfo = new ProcessStartInfo(this.options.LldbDapPath.FullName)
+            var startInfo = new ProcessStartInfo(this.lldbDapOptions.LldbDapPath.FullName)
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -77,9 +79,9 @@ namespace Objc.Dap
                 CreateNoWindow = true,
             };
 
-            if (OperatingSystem.IsWindows() && this.options.Python3Library != null)
+            if (OperatingSystem.IsWindows() && this.lldbDapOptions.Python3RuntimePath != null)
             {
-                startInfo.Environment["PATH"] = $"{this.options.Python3Library.DirectoryName};{startInfo.Environment["PATH"]}";
+                startInfo.Environment["PATH"] = $"{this.lldbDapOptions.Python3RuntimePath.DirectoryName};{startInfo.Environment["PATH"]}";
             }
 
             IProcess process;
@@ -103,8 +105,8 @@ namespace Objc.Dap
         // lldb-dap is started, so the files may not exist.
         private void LogTools()
         {
-            this.LogTool("lldb-dap", this.options.LldbDapPath);
-            this.LogTool("Python 3 library", this.options.Python3Library);
+            this.LogTool("lldb-dap", this.lldbDapOptions.LldbDapPath);
+            this.LogTool("Python 3 library", this.lldbDapOptions.Python3RuntimePath);
         }
 
         private void LogTool(string name, FileInfo? file)

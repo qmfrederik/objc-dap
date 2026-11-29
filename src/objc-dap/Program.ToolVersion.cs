@@ -1,51 +1,71 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.DependencyInjection;
 using System.CommandLine;
-using System.Diagnostics;
 using System.IO.Abstractions;
 
 namespace Objc.Dap
 {
     public partial class Program
     {
-        public static FileInfo? DefaultLldbDapPath()
+        public static LldbDapOptions? DefaultLldbDapOptions()
+            => DefaultLldbDapOptions(new LldbDapLocatorOptions()
+            {
+                LldbDapPathEnvironmentVariable = Environment.GetEnvironmentVariable("LLDB_DAP_PATH"),
+            });
+
+        /// <summary>
+        /// Gets the path to the <c>lldb-dap</c> executable.  If the environment variable <c>LLDB_DAP_PATH</c> is set, its value is used.
+        /// On Windows, probe for LLVM installation in <c>C:\Program Files\LLVM\bin\lldb-dap.exe</c>.
+        /// </summary>
+        /// <returns>The path, or <see langword="null"/> if lldb-dap was not found.</returns>
+        public static LldbDapOptions? DefaultLldbDapOptions(LldbDapLocatorOptions lldbDapLocatorOptions)
         {
-            var lldbDapLocator = new LldbDapLocator(new FileSystem(), NullLogger<LldbDapLocator>.Instance);
-            var path = lldbDapLocator.DefaultLldbDapPath();
-            return path == null ? null : new FileInfo(path.FullName);
+            var services = new ServiceCollection();
+            services.AddSingleton<IFileSystem, FileSystem>();
+            services.AddSingleton<PortableExecutableImportsReader>();
+            services.AddSingleton<PythonLocator>();
+            services.AddSingleton(lldbDapLocatorOptions);
+            services.AddSingleton<LldbDapLocator>();
+            services.AddLogging();
+
+            using var provider = services.BuildServiceProvider();
+            var lldbDapLocator = provider.GetRequiredService<LldbDapLocator>();
+            return lldbDapLocator.Locate();
         }
 
-        public static FileInfo? DefaultPython3RuntimePath()
+        public static FileInfo? DefaultLldbDapPath()
         {
-            var pythonLocator = new PythonLocator(new FileSystem(), NullLogger<PythonLocator>.Instance);
-            var path = pythonLocator.TryFindPython3Runtime(new Version(3, 10));
-            return path == null ? null : new FileInfo(path.FullName);
+            var lldbDapOptions = DefaultLldbDapOptions();
+            return lldbDapOptions?.LldbDapPath;
         }
 
         private static void DoToolVersionCommand(ParseResult parseResult)
         {
-            var lldbDapPath = DefaultLldbDapPath();
-            var python3Library = DefaultPython3RuntimePath();
+            var lldbDapOptions = DefaultLldbDapOptions();
 
-            Version? lldbVersion = null;
-            Version? pythonVersion = null;
+            string lldbExecutableName = OperatingSystem.IsWindows() ? "lldb.exe" : "lldb";
 
-            if (OperatingSystem.IsWindows() && lldbDapPath != null && lldbDapPath.Exists)
+            if (lldbDapOptions != null && lldbDapOptions.LldbDapPath != null)
             {
-                lldbVersion = FileVersionInfo.GetVersionInfo(Path.GetFullPath(lldbDapPath.FullName)).ToVersion();
-            }
+                Console.WriteLine($"{lldbExecutableName}: {lldbDapOptions.LldbDapPath.FullName} ({lldbDapOptions.Version?.ToString(3)})");
 
-            if (OperatingSystem.IsWindows() && python3Library != null && python3Library.Exists)
+                if (OperatingSystem.IsWindows() && lldbDapOptions.Python3RuntimeName != null)
+                {
+                    Console.WriteLine($"{lldbDapOptions.Python3RuntimeName}: {lldbDapOptions.Python3RuntimePath?.FullName} ({lldbDapOptions.Python3Version})");
+                }
+                else
+                {
+                    Console.WriteLine("Python 3: not found");
+                }
+            }
+            else
             {
-                pythonVersion = FileVersionInfo.GetVersionInfo(Path.GetFullPath(python3Library.FullName)).ToVersion();
+                Console.WriteLine($"{lldbExecutableName}: not found");
             }
-
-            Console.WriteLine($"lldb-dap.exe: {lldbDapPath?.FullName} ({lldbVersion?.ToString(3)})");
-            Console.WriteLine($"python3.dll:  {python3Library?.FullName} ({pythonVersion})");
         }
 
         private static Command ToolVersionCommand()
         {
-            var command = new Command("tool-version", "List the LLDB, objc-dap version and the Python version used by objc-dap.");
+            var command = new Command("tool-version", "Provide information on the copy of lldb-dap (and, on Windows, Python) used by objc-dap.");
             command.SetAction(DoToolVersionCommand);
             return command;
         }

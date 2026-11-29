@@ -47,8 +47,8 @@ namespace Objc.Dap
         // lldb-dap sequence numbers are small; clients correlate responses by request_seq.
         private int sequence = VariableReferenceStore.FirstReference;
 
-        public Objc2DebugAdapterProxy(DebugAdapterOptions options, IProcessLauncher processLauncher, Objc2Runtime runtime, VariableReferenceStore references, ILogger<DebugAdapterProxy> logger)
-            : base(options, processLauncher, logger)
+        public Objc2DebugAdapterProxy(LldbDapOptions lldbDapOptions, DebugAdapterOptions options, IProcessLauncher processLauncher, Objc2Runtime runtime, VariableReferenceStore references, ILogger<DebugAdapterProxy> logger)
+            : base(lldbDapOptions, options, processLauncher, logger)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.references = references ?? throw new ArgumentNullException(nameof(references));

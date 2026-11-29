@@ -111,12 +111,15 @@ namespace ObjcDap.Tests
             var (client, server) = FullDuplexStream.CreatePair();
 
             var proxy = new DebugAdapterProxy(
+                new LldbDapOptions()
+                {
+                    LldbDapPath = new FileInfo("lldb-dap")
+                },
                 new DebugAdapterOptions()
                 {
                     Input = server,
                     Output = server,
                     Error = Stream.Null,
-                    LldbDapPath = new FileInfo(Environment.ProcessPath!),
                 },
                 launcher,
                 NullLogger<DebugAdapterProxy>.Instance);

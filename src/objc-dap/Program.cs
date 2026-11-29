@@ -13,17 +13,6 @@ namespace Objc.Dap
     public partial class Program
     {
         /// <summary>
-        /// Gets the path to the <c>lldb-dap</c> executable.  If the environment variable <c>LLDB_DAP_PATH</c> is set, its value is used.
-        /// On Windows, probe for LLVM installation in <c>C:\Program Files\LLVM\bin\lldb-dap.exe</c>.
-        /// If not found, default to <c>lldb-dap[.exe]</c> and rely on the PATH environment variable to locate it.
-        /// </summary>
-        public static FileInfo DefaultLddbDapPath(ArgumentResult? argumentResult = null)
-        {
-            var locator = new LldbDapLocator(new FileSystem(), NullLogger<LldbDapLocator>.Instance);
-            return new FileInfo(locator.DefaultLldbDapPath().FullName);
-        }
-
-        /// <summary>
         /// Attempts to locate the Python 3 library file on Windows.
         /// </summary>
         /// <remarks>Returns <see langword="null"/> on non-Windows platforms.</remarks>A <see cref="FileInfo"/> for the located Python 3 library; otherwise, <see langword="null"/>.
@@ -69,7 +58,8 @@ namespace Objc.Dap
             {
                 Description = "Path to the lldb-dap executable",
                 Arity = ArgumentArity.ExactlyOne,
-                DefaultValueFactory = DefaultLddbDapPath,
+                // If lldb-dap was not found, use its name, so the validation below says which file does not exist.
+                DefaultValueFactory = _ => DefaultLldbDapPath() ?? new FileInfo(OperatingSystem.IsWindows() ? "lldb-dap.exe" : "lldb-dap"),
             }.AcceptExistingOnly();
 
             var breakOption = new Option<bool>("--break")
@@ -114,20 +104,23 @@ namespace Objc.Dap
             }
 
             return RunAsync(
+                new LldbDapLocatorOptions()
+                {
+                    LldbDapPathArgument = new FileSystem().FileInfo.New(lldbPath.FullName),
+                    LldbDapPathEnvironmentVariable = Environment.GetEnvironmentVariable("LLDB_DAP_PATH"),
+                },
                 new DebugAdapterOptions()
                 {
-                    LldbDapPath = lldbPath,
                     Input = Console.OpenStandardInput(),
                     Output = Console.OpenStandardOutput(),
                     Error = Console.OpenStandardError(),
-                    Python3Library = TryFindPyton3Library(),
                     LogFile = parseResult.GetValue<FileInfo?>("--log-file"),
                     LogLevel = parseResult.GetValue<LogLevel>("--log-level"),
                 },
                 cancellationToken);
         }
 
-        public static async Task<int> RunAsync(DebugAdapterOptions options, CancellationToken cancellationToken)
+        public static async Task<int> RunAsync(LldbDapLocatorOptions lldbDapLocatorOptions, DebugAdapterOptions options, CancellationToken cancellationToken)
         {
             ServiceCollection services = new ServiceCollection();
             services.AddLogging(l =>
@@ -150,6 +143,9 @@ namespace Objc.Dap
             services.AddSingleton<Objc2Runtime>();
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton<DebugAdapterProxy, Objc2DebugAdapterProxy>();
+            services.AddSingleton(lldbDapLocatorOptions);
+            services.AddSingleton<LldbDapLocator>();
+            services.AddSingleton((sp) => sp.GetRequiredService<LldbDapLocator>().Locate());
 
             using var provider = services.BuildServiceProvider();
             var proxy = provider.GetRequiredService<DebugAdapterProxy>();
