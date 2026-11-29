@@ -1,8 +1,12 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
+using Moq;
 using Objc.Dap;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Pipelines;
 
 namespace ObjcDap.Tests
 {
@@ -36,6 +40,74 @@ namespace ObjcDap.Tests
 
             await Assert.ThrowsAsync<Win32Exception>(() => proxy.RunAsync(TestContext.Current.CancellationToken));
         }
+
+        [Fact]
+        public async Task StartFails_IsLogged()
+        {
+            var launcher = new Mock<IProcessLauncher>();
+            launcher
+                .Setup(l => l.Start(It.IsAny<ProcessStartInfo>()))
+                .Throws(new Win32Exception("The system cannot find the file specified."));
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger);
+
+            await Assert.ThrowsAsync<Win32Exception>(() => proxy.RunAsync(TestContext.Current.CancellationToken));
+
+            Assert.Contains(
+                logger.Collector.GetSnapshot(),
+                e => e.Level == LogLevel.Error && e.Exception is Win32Exception && e.Message.Contains("Failed to start") && e.Message.Contains("lldb-dap-fake"));
+        }
+
+        [Theory]
+        [InlineData(0, LogLevel.Information)]
+        [InlineData(3, LogLevel.Warning)]
+        public async Task LldbDapExits_IsLogged(int exitCode, LogLevel expectedLevel)
+        {
+            var process = new FakeProcess();
+            var launcher = new Mock<IProcessLauncher>();
+            launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(process);
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+
+            // A client which never sends anything and never goes away.
+            var proxy = CreateProxy(launcher.Object, new Pipe().Reader.AsStream(), logger);
+
+            var run = proxy.RunAsync(TestContext.Current.CancellationToken);
+            process.Exit(exitCode);
+            await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.Contains(logger.Collector.GetSnapshot(), e => e.Level == expectedLevel && e.Message.Contains($"lldb-dap exited with exit code {exitCode}"));
+        }
+
+        [Fact]
+        public async Task LldbDapStoppedByProxy_IsLogged()
+        {
+            var process = new FakeProcess();
+            var launcher = new Mock<IProcessLauncher>();
+            launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(process);
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+
+            // A client which has gone away, which makes the proxy stop lldb-dap.
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger);
+
+            await proxy.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.Contains(logger.Collector.GetSnapshot(), e => e.Message.Contains("lldb-dap exited with exit code"));
+        }
+
+        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger)
+            => new DebugAdapterProxy(
+                new DebugAdapterOptions()
+                {
+                    Input = input,
+                    Output = Stream.Null,
+                    Error = Stream.Null,
+                    LldbDapPath = new FileInfo("lldb-dap-fake"),
+                },
+                launcher,
+                logger);
 
         /// <summary>
         /// Tests a simple start/stop loop of the debug adapter.  Requires LLDB.
