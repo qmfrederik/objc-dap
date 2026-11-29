@@ -37,7 +37,7 @@ namespace Objc.Dap.Protocol
         /// request as long as execution remains suspended.
         /// </remarks>
         [JsonPropertyName("variablesReference")]
-        public int VariablesReference { get; set; }
+        public long VariablesReference { get; set; }
 
         /// <summary>
         /// Gets or sets the number of named child variables.

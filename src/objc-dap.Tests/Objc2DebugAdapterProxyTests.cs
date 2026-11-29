@@ -565,7 +565,7 @@ namespace ObjcDap.Tests
 
                 var frameId = client.Host.SendRequestSync(new StackTraceRequest() { ThreadId = stoppedDetails.ThreadId!.Value }).StackFrames[0].Id;
 
-                var array = client.Host.SendRequestSync(new EvaluateRequest() { Expression = "array", FrameId = frameId, Context = ToContext(context) });
+                var array = client.Host.SendRequestSync(new LargeReferenceEvaluateRequest() { Args = { Expression = "array", FrameId = frameId, Context = ToContext(context) } });
                 Assert.Equal("NSArray *", array.Type);
                 Assert.DoesNotContain("items", array.Result);
 
