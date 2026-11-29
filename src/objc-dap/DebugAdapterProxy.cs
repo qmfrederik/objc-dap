@@ -80,7 +80,17 @@ namespace Objc.Dap
                 startInfo.Environment["PATH"] = $"{this.options.Python3Library.DirectoryName};{startInfo.Environment["PATH"]}";
             }
 
-            var process = this.processLauncher.Start(startInfo);
+            IProcess process;
+
+            try
+            {
+                process = this.processLauncher.Start(startInfo);
+            }
+            catch (Exception ex)
+            {
+                this.logger.LogError(ex, "Failed to start {FileName}: {Message}", startInfo.FileName, ex.Message);
+                throw;
+            }
 
             this.logger.LogInformation("Started {FileName} with process ID {ProcessId}.", startInfo.FileName, process.Id);
 
@@ -91,6 +101,8 @@ namespace Objc.Dap
         {
             using (process)
             {
+                var exitLogged = this.LogExitAsync(process, cancellationToken);
+
                 try
                 {
                     await Task.WhenAny(
@@ -108,8 +120,43 @@ namespace Objc.Dap
                 finally
                 {
                     process.Kill(entireProcessTree: true);
+
+                    // Give the exit of the process a chance to be logged before it is disposed.
+                    try
+                    {
+                        await exitLogged.WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                    catch (TimeoutException)
+                    {
+                    }
                 }
             }
+        }
+
+        // Logs the exit of lldb-dap, whether it exited on its own or was stopped by the proxy.
+        private async Task LogExitAsync(IProcess process, CancellationToken cancellationToken)
+        {
+            int exitCode;
+
+            try
+            {
+                exitCode = await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                this.logger.LogWarning(ex, "Could not wait for lldb-dap to exit: {Message}", ex.Message);
+                return;
+            }
+
+            this.logger.Log(
+                exitCode == 0 ? LogLevel.Information : LogLevel.Warning,
+                "lldb-dap exited with exit code {ExitCode} (0x{ExitCodeHex:X8}).",
+                exitCode,
+                exitCode);
         }
 
         private async Task DapProxyLoopAsync(AsyncQueue<Message?> queue, Stream target, string direction, CancellationToken cancellationToken)
