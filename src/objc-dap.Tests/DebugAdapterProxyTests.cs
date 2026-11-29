@@ -56,7 +56,69 @@ namespace ObjcDap.Tests
 
             Assert.Contains(
                 logger.Collector.GetSnapshot(),
-                e => e.Level == LogLevel.Error && e.Exception is Win32Exception && e.Message.Contains("Failed to start") && e.Message.Contains("lldb-dap-fake"));
+                e => e.Level == LogLevel.Error && e.Exception is Win32Exception && e.Message.Contains("Failed to start") && e.Message.Contains(FakeLldbDap.FullName));
+        }
+
+        [Fact]
+        public async Task Start_LogsToolPathsAndVersions()
+        {
+            var launcher = new Mock<IProcessLauncher>();
+            launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(new FakeProcess());
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+
+            // A client which has gone away, which makes the proxy stop lldb-dap.
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger, FakePython3);
+
+            await proxy.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            var messages = logger.Collector.GetSnapshot().Select(e => e.Message).ToList();
+            Assert.Contains(messages, m => m.Contains(FakeLldbDap.FullName) && m.Contains("(version "));
+            Assert.Contains(messages, m => m.Contains(FakePython3.FullName) && m.Contains("(version "));
+        }
+
+        [Fact]
+        public async Task Start_MissingTool_IsLoggedBeforeLaunch()
+        {
+            var launcher = new Mock<IProcessLauncher>();
+            launcher
+                .Setup(l => l.Start(It.IsAny<ProcessStartInfo>()))
+                .Throws(new Win32Exception("The system cannot find the file specified."));
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger, new FileInfo("python3-missing.dll"), new FileInfo("lldb-dap-missing"));
+
+            await Assert.ThrowsAsync<Win32Exception>(() => proxy.RunAsync(TestContext.Current.CancellationToken));
+
+            var records = logger.Collector.GetSnapshot();
+            Assert.Collection(
+                records,
+                r =>
+                {
+                    Assert.Equal(LogLevel.Warning, r.Level);
+                    Assert.Contains("lldb-dap at", r.Message);
+                    Assert.Contains("lldb-dap-missing", r.Message);
+                },
+                r =>
+                {
+                    Assert.Equal(LogLevel.Warning, r.Level);
+                    Assert.Contains("python3-missing.dll", r.Message);
+                },
+                r => Assert.Equal(LogLevel.Error, r.Level));
+        }
+
+        [Fact]
+        public async Task Start_WithoutPython_LogsPythonNotFound()
+        {
+            var launcher = new Mock<IProcessLauncher>();
+            launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(new FakeProcess());
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger);
+
+            await proxy.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.Contains(logger.Collector.GetSnapshot(), e => e.Message.Contains("Python 3 library not found"));
         }
 
         [Theory]
@@ -97,14 +159,19 @@ namespace ObjcDap.Tests
             Assert.Contains(logger.Collector.GetSnapshot(), e => e.Message.Contains("lldb-dap exited with exit code"));
         }
 
-        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger)
+        // The version of a file can only be read from files which exist, so use files which do.
+        private static readonly FileInfo FakeLldbDap = new FileInfo(Environment.ProcessPath!);
+        private static readonly FileInfo FakePython3 = new FileInfo(typeof(DebugAdapterProxyTests).Assembly.Location);
+
+        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger, FileInfo? python3Library = null, FileInfo? lldbDapPath = null)
             => new DebugAdapterProxy(
                 new DebugAdapterOptions()
                 {
                     Input = input,
                     Output = Stream.Null,
                     Error = Stream.Null,
-                    LldbDapPath = new FileInfo("lldb-dap-fake"),
+                    LldbDapPath = lldbDapPath ?? FakeLldbDap,
+                    Python3Library = python3Library,
                 },
                 launcher,
                 logger);
