@@ -214,7 +214,7 @@ namespace ObjcDap.Tests
         private sealed class TestProxy : Objc2DebugAdapterProxy
         {
             public TestProxy(DebugAdapterOptions options, Objc2Runtime runtime, VariableReferenceStore references)
-                : base(options, runtime, references, NullLogger<DebugAdapterProxy>.Instance)
+                : base(options, new SystemProcessLauncher(), runtime, references, NullLogger<DebugAdapterProxy>.Instance)
             {
             }
 
