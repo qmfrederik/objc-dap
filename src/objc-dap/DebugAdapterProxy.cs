@@ -15,6 +15,7 @@ namespace Objc.Dap
     public class DebugAdapterProxy
     {
         private readonly DebugAdapterOptions options;
+        private readonly IProcessLauncher processLauncher;
         private readonly ILogger<DebugAdapterProxy> logger;
         private readonly MemoryPool<byte> memoryPool = MemoryPool<byte>.Shared;
 
@@ -42,11 +43,13 @@ namespace Objc.Dap
         /// Initializes a new instance of the <see cref="DebugAdapterProxy"/> class.
         /// </summary>
         /// <param name="options">The options to configure the debug adapter proxy.</param>
+        /// <param name="processLauncher">The launcher used to start the <c>lldb-dap</c> process.</param>
         /// <param name="logger">The logger to use for logging debug information.</param>
-        /// <exception cref="ArgumentNullException">Thrown if <paramref name="options"/> or <paramref name="logger"/> is null.</exception>
-        public DebugAdapterProxy(DebugAdapterOptions options, ILogger<DebugAdapterProxy> logger)
+        /// <exception cref="ArgumentNullException">Thrown if <paramref name="options"/>, <paramref name="processLauncher"/> or <paramref name="logger"/> is null.</exception>
+        public DebugAdapterProxy(DebugAdapterOptions options, IProcessLauncher processLauncher, ILogger<DebugAdapterProxy> logger)
         {
             this.options = options ?? throw new ArgumentNullException(nameof(options));
+            this.processLauncher = processLauncher ?? throw new ArgumentNullException(nameof(processLauncher));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -77,33 +80,35 @@ namespace Objc.Dap
                 startInfo.Environment["PATH"] = $"{this.options.Python3Library.DirectoryName};{startInfo.Environment["PATH"]}";
             }
 
-            var process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException($"Failed to start {startInfo.FileName}.");
+            var process = this.processLauncher.Start(startInfo);
 
             this.logger.LogInformation("Started {FileName} with process ID {ProcessId}.", startInfo.FileName, process.Id);
 
             return RunLoopAsync(process, cancellationToken);
         }
 
-        private async Task RunLoopAsync(Process process, CancellationToken cancellationToken)
+        private async Task RunLoopAsync(IProcess process, CancellationToken cancellationToken)
         {
-            try
+            using (process)
             {
-                await Task.WhenAny(
-                    this.DapProxyLoopAsync(this.options.Input, this.serverQueue, ClientToProxy, cancellationToken),
-                    this.DapProxyLoopAsync(this.serverQueue, process.StandardInput.BaseStream, ProxyToLldb, cancellationToken),
-                    this.DapProxyLoopAsync(process.StandardOutput.BaseStream, this.clientQueue, LldbToProxy, cancellationToken),
-                    this.DapProxyLoopAsync(this.clientQueue, this.options.Output, ProxyToClient, cancellationToken),
-                    process.StandardError.BaseStream.CopyToAsync(this.options.Error, cancellationToken));
-            }
-            catch (Exception ex)
-            {
-                this.logger.LogError(ex, $"An error occurred in the DAP proxy loop: {ex.Message}.");
-                throw;
-            }
-            finally
-            {
-                process.Kill(entireProcessTree: true);
+                try
+                {
+                    await Task.WhenAny(
+                        this.DapProxyLoopAsync(this.options.Input, this.serverQueue, ClientToProxy, cancellationToken),
+                        this.DapProxyLoopAsync(this.serverQueue, process.StandardInput, ProxyToLldb, cancellationToken),
+                        this.DapProxyLoopAsync(process.StandardOutput, this.clientQueue, LldbToProxy, cancellationToken),
+                        this.DapProxyLoopAsync(this.clientQueue, this.options.Output, ProxyToClient, cancellationToken),
+                        process.StandardError.CopyToAsync(this.options.Error, cancellationToken));
+                }
+                catch (Exception ex)
+                {
+                    this.logger.LogError(ex, $"An error occurred in the DAP proxy loop: {ex.Message}.");
+                    throw;
+                }
+                finally
+                {
+                    process.Kill(entireProcessTree: true);
+                }
             }
         }
 

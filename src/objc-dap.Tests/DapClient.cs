@@ -51,6 +51,7 @@ namespace ObjcDap.Tests
             var services = new ServiceCollection();
             services.AddLogging(s => s.AddXUnit(this.outputHelper));
             services.AddSingleton<DebugAdapterProxy, T>();
+            services.AddSingleton<IProcessLauncher, SystemProcessLauncher>();
             services.AddSingleton<Objc2Runtime>();
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton(ProcessMemoryReader.Create());

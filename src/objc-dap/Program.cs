@@ -145,6 +145,7 @@ namespace Objc.Dap
                 }
             });
             services.AddSingleton(options);
+            services.AddSingleton<IProcessLauncher, SystemProcessLauncher>();
             services.AddSingleton(ProcessMemoryReader.Create());
             services.AddSingleton<Objc2Runtime>();
             services.AddSingleton<VariableReferenceStore>();

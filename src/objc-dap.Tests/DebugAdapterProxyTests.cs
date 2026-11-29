@@ -20,6 +20,7 @@ namespace ObjcDap.Tests
         {
             var services = new ServiceCollection();
             services.AddLogging(s => s.AddXUnit(this.outputHelper));
+            services.AddSingleton<IProcessLauncher, SystemProcessLauncher>();
             services.AddSingleton<DebugAdapterProxy>();
             services.AddSingleton(new DebugAdapterOptions()
             {
