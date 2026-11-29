@@ -84,8 +84,14 @@ jobs:
         working-directory: src/objc-dap
       - name: Test objc-dap
         run: |
-          dotnet test --output detailed
+          dotnet test --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx
         working-directory: src
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-windows-${{ matrix.name }}
+          path: TestResults
       - name: Publish objc-dap executable
         run: |
           dotnet publish -c Release
@@ -194,8 +200,14 @@ jobs:
         working-directory: src/objc-dap
       - name: Test objc-dap
         run: |
-          dotnet test --output detailed
+          dotnet test --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx
         working-directory: src
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-linux-${{ matrix.name }}
+          path: TestResults
       - name: Publish objc-dap executable
         run: |
           dotnet publish -c Release
