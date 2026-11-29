@@ -15,6 +15,13 @@ jobs:
         include:
           - name: vs2022
             image: windows-2022
+            llvm: 23.1.3
+            publish: true
+          # lldb in LLVM 22 depends on a specific version of Python (python3xx.dll), not python3.dll
+          - name: vs2022-llvm22
+            image: windows-2022
+            llvm: 22.1.8
+            publish: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,14 +32,15 @@ jobs:
           dotnet-version: |
             10.0.x
         # Support for Objective C on Windows requires LLVM 18.0 (or preferably 20.0, seehttps://github.com/llvm/llvm-project/pull/107604)
-        # For lldb-dap to link with python3.dll (and not python3xx.dll), we need LLVM 21.1.0 or later.
+        # For lldb-dap to link with python3.dll (and not python3xx.dll), we need LLVM 23.0 or later. LLVM 22.1.8 is also tested,
+        # to cover lldb-dap builds which depend on a specific version of Python.
       - name: Check Python version
         run: |
           python --version
           py --list-paths
-      - name: Upgrade LLVM
+      - name: Install LLVM ${{ matrix.llvm }}
         run: |
-          choco upgrade llvm --version=23.1.3 -y
+          choco upgrade llvm --version=${{ matrix.llvm }} --allow-downgrade -y
       - name: Check LLVM, Cmake version
         run: |
           clang --version
@@ -89,11 +97,13 @@ jobs:
           dotnet zip -c Release -r win-x64 -sc
         working-directory: src/objc-dap
       - name: Publish objc-dap executable
+        if: matrix.publish
         uses: actions/upload-artifact@v7
         with:
           archive: false
           path: src/objc-dap/bin/Release/net10.0/win-x64/publish/objc-dap.exe
       - name: Publish objc-dap zip archive
+        if: matrix.publish
         uses: actions/upload-artifact@v7
         with:
           archive: false

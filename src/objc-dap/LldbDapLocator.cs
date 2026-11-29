@@ -43,7 +43,7 @@ namespace Objc.Dap
 
             if (OperatingSystem.IsWindows())
             {
-                var pythonRuntime = this.pythonLocator.TryFindPython3Runtime(new Version(3, 10));
+                var pythonRuntime = this.pythonLocator.TryFindPython3Runtime(options.Python3RuntimeName, new Version(3, 10));
 
                 if (pythonRuntime is not null)
                 {
@@ -161,7 +161,7 @@ namespace Objc.Dap
 
             try
             {
-                var python = this.importsReader.GetImportedLibraries(liblldb).FirstOrDefault(IsPython3LibraryName);
+                var python = this.importsReader.GetImportedLibraries(liblldb).FirstOrDefault(Python3Library.IsPython3LibraryName);
                 this.logger.LogInformation("{File} depends on {Library}.", liblldb.Name, python ?? "no Python library");
                 return python;
             }
@@ -170,18 +170,6 @@ namespace Objc.Dap
                 this.logger.LogWarning(ex, "Could not read the libraries which {File} depends on: {Message}", liblldb.FullName, ex.Message);
                 return null;
             }
-        }
-
-        // python3.dll, or the one of a specific version: python311.dll
-        private static bool IsPython3LibraryName(string name)
-        {
-            const string Prefix = "python3";
-            const string Suffix = ".dll";
-
-            return name.Length >= Prefix.Length + Suffix.Length
-                && name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
-                && name.EndsWith(Suffix, StringComparison.OrdinalIgnoreCase)
-                && name.AsSpan(Prefix.Length, name.Length - Prefix.Length - Suffix.Length).IndexOfAnyExceptInRange('0', '9') < 0;
         }
     }
 }

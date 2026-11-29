@@ -88,6 +88,32 @@ namespace ObjcDap.Tests
             Assert.Equal(new Version(22, 1, 8), options.Version);
         }
 
+        [WindowsTheory]
+        [InlineData("python311.dll")]
+        [InlineData("python3.dll")]
+        public void Locate_FindsPythonWhichLldbDapDependsOn(string libraryName)
+        {
+            var fileSystem = CreateLldbDapFiles();
+
+            var importsReader = new Mock<PortableExecutableImportsReader>();
+            importsReader.Setup(r => r.GetImportedLibraries(It.IsAny<IFileInfo>())).Returns(["PSAPI.DLL", libraryName]);
+
+            var python = fileSystem.FileInfo.New(@"C:\python\" + libraryName);
+            var pythonLocator = new Mock<PythonLocator>();
+            pythonLocator.Setup(l => l.TryFindPython3Runtime(libraryName, It.IsAny<Version>())).Returns(python);
+
+            var locator = CreateLocator(
+                fileSystem,
+                new LldbDapLocatorOptions() { LldbDapPathArgument = fileSystem.FileInfo.New(@"C:\llvm\bin\lldb-dap.exe") },
+                importsReader,
+                pythonLocator);
+
+            var options = locator.Object.Locate();
+
+            Assert.Equal(libraryName, options.Python3RuntimeName);
+            Assert.Equal(python.FullName, options.Python3RuntimePath?.FullName);
+        }
+
         [Fact]
         public void Locate_EnvironmentVariableOfFileWhichDoesNotExist_ReturnsNothing()
         {
@@ -231,11 +257,11 @@ namespace ObjcDap.Tests
             return fileSystem;
         }
 
-        private static Mock<LldbDapLocator> CreateLocator(IFileSystem fileSystem, LldbDapLocatorOptions options, Mock<PortableExecutableImportsReader> importsReader)
+        private static Mock<LldbDapLocator> CreateLocator(IFileSystem fileSystem, LldbDapLocatorOptions options, Mock<PortableExecutableImportsReader> importsReader, Mock<PythonLocator>? pythonLocator = null)
             => new Mock<LldbDapLocator>(
                 fileSystem,
                 importsReader.Object,
-                Mock.Of<PythonLocator>(),
+                (pythonLocator ?? new Mock<PythonLocator>()).Object,
                 options,
                 NullLogger<LldbDapLocator>.Instance)
             {

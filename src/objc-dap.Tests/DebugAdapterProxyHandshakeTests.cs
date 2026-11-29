@@ -48,8 +48,19 @@ namespace ObjcDap.Tests
             Assert.Contains("python3.dll", message);
         }
 
+        [WindowsFact]
+        public async Task LldbDapExitsBecauseDllNotFound_SpecificPythonVersion_ResponseMentionsThatLibrary()
+        {
+            var response = await GetInitializeResponseOfLldbDapWhichExitsAsync(unchecked((int)0xC0000135), "python311.dll");
+
+            var message = response.GetProperty("message").GetString();
+            Assert.Contains("python311.dll", message);
+            Assert.Contains("Python 3.11", message);
+            Assert.DoesNotContain("python3.dll", message);
+        }
+
         // lldb-dap is gone before the client sends anything, e.g. because a DLL was not found.
-        private static async Task<JsonElement> GetInitializeResponseOfLldbDapWhichExitsAsync(int exitCode)
+        private static async Task<JsonElement> GetInitializeResponseOfLldbDapWhichExitsAsync(int exitCode, string? python3RuntimeName = null)
         {
             var launcher = new Mock<IProcessLauncher>();
             launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(() =>
@@ -59,7 +70,7 @@ namespace ObjcDap.Tests
                 return process;
             });
 
-            var (client, proxy) = CreateProxy(launcher.Object);
+            var (client, proxy) = CreateProxy(launcher.Object, python3RuntimeName);
 
             var run = proxy.RunAsync(TestContext.Current.CancellationToken);
             await WriteMessageAsync(client, InitializeRequest);
@@ -106,14 +117,15 @@ namespace ObjcDap.Tests
             await run.WaitAsync(Timeout, TestContext.Current.CancellationToken);
         }
 
-        private static (Stream Client, DebugAdapterProxy Proxy) CreateProxy(IProcessLauncher launcher)
+        private static (Stream Client, DebugAdapterProxy Proxy) CreateProxy(IProcessLauncher launcher, string? python3RuntimeName = null)
         {
             var (client, server) = FullDuplexStream.CreatePair();
 
             var proxy = new DebugAdapterProxy(
                 new LldbDapOptions()
                 {
-                    LldbDapPath = new FileInfo("lldb-dap")
+                    LldbDapPath = new FileInfo("lldb-dap"),
+                    Python3RuntimeName = python3RuntimeName,
                 },
                 new DebugAdapterOptions()
                 {

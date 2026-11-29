@@ -22,12 +22,43 @@ namespace Objc.Dap
             this.logger = NullLogger<PythonLocator>.Instance;
         }
 
-        public IFileInfo? TryFindPython3Runtime(Version minimumVersion)
+        /// <summary>
+        /// Finds the Python 3 library which <c>lldb-dap</c> depends on.
+        /// </summary>
+        /// <param name="libraryName">The name of the library <c>lldb-dap</c> depends on: <c>python3.dll</c> (the stable ABI),
+        /// or the library of a specific version, such as <c>python311.dll</c>. If <see langword="null"/>,
+        /// <c>python3.dll</c> is assumed.</param>
+        /// <param name="minimumVersion">The minimum version of Python. Only used for <c>python3.dll</c>, which works with
+        /// any version from <paramref name="minimumVersion"/>. A library of a specific version requires exactly that version.</param>
+        /// <returns>The library, or <see langword="null"/> if it was not found.</returns>
+        /// <exception cref="ArgumentException">Thrown if <paramref name="libraryName"/> is not the name of a Python 3 library.</exception>
+        public virtual IFileInfo? TryFindPython3Runtime(string? libraryName, Version minimumVersion)
         {
+            ArgumentNullException.ThrowIfNull(minimumVersion);
+
+            var fileName = libraryName ?? Python3Library.StableAbiName;
+            var exactVersion = Python3Library.GetExactVersion(fileName);
+
+            // A library of a specific version only works with that version of Python: no fallback to a newer one.
+            bool IsAcceptable(Version version) =>
+                exactVersion is null
+                    ? version >= minimumVersion
+                    : version.Major == exactVersion.Major && version.Minor == exactVersion.Minor;
+
+            string DescribeRequirement() =>
+                exactVersion is null
+                    ? $"its version is less than the minimum required version {minimumVersion}"
+                    : $"its version is not the required version {exactVersion}";
+
             string? environmentPath = this.GetPythonLibraryPathVariable();
 
             if (environmentPath is not null)
             {
+                if (!string.Equals(Path.GetFileName(environmentPath), fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    this.logger.LogWarning("The Python 3 library at {Path}, which is set by PYTHON3_LIBRARY_PATH, is not named {FileName}, which lldb-dap depends on.", environmentPath, fileName);
+                }
+
                 return this.fileSystem.FileInfo.New(environmentPath);
             }
 
@@ -36,7 +67,7 @@ namespace Objc.Dap
                 return null;
             }
 
-            // Probe pythoncore-3.*-64\python3.dll folders in %LOCALAPPDATA%\Python
+            // Probe pythoncore-3.*-64 folders in %LOCALAPPDATA%\Python
             var pythonDirectory =
                 this.fileSystem.DirectoryInfo.New(
                     Path.Combine(
@@ -46,35 +77,34 @@ namespace Objc.Dap
             if (pythonDirectory.Exists)
             {
                 this.logger.LogInformation($"Inspecting Python installations in {pythonDirectory.FullName}");
-                foreach (var directory in
-                        pythonDirectory
-                            .GetDirectories("pythoncore-3.*-64", SearchOption.TopDirectoryOnly)
-                            .OrderByDescending(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                foreach (var (directory, version) in
+                        OrderByVersionDescending(
+                            pythonDirectory.GetDirectories("pythoncore-3.*-64", SearchOption.TopDirectoryOnly),
+                            name => name.Split('-')[1]))
                 {
                     this.logger.LogInformation($"Found directory {directory.FullName}.");
-                    var version = new Version(directory.Name.Split('-')[1]);
 
-                    if (version < minimumVersion)
+                    if (!IsAcceptable(version))
                     {
-                        this.logger.LogInformation($"Skipping directory {directory.FullName} because its version {version} is less than the minimum required version {minimumVersion}");
+                        this.logger.LogInformation($"Skipping directory {directory.FullName} because {DescribeRequirement()}");
                         continue;
                     }
 
-                    var python3File = this.fileSystem.FileInfo.New(Path.Combine(directory.FullName, "python3.dll"));
+                    var python3File = this.fileSystem.FileInfo.New(Path.Combine(directory.FullName, fileName));
 
                     if (python3File.Exists)
                     {
-                        this.logger.LogInformation($"Found python3.dll at {python3File.FullName}");
+                        this.logger.LogInformation($"Found {fileName} at {python3File.FullName}");
                         return python3File;
                     }
                     else
                     {
-                        this.logger.LogInformation($"python3.dll not found in {directory.FullName}");
+                        this.logger.LogInformation($"{fileName} not found in {directory.FullName}");
                     }
                 }
             }
 
-            // Use the path environment variable, find Python installations, and then probe for {version}\x64\python3.dll files.
+            // Use the path environment variable, find Python installations, and then probe for {version}\x64 folders.
             var path = this.GetPathVariable();
 
             if (path != null)
@@ -96,11 +126,11 @@ namespace Objc.Dap
 
                         this.logger.LogInformation($"Found potential Python directory at {pythonDirectory.FullName}");
 
-                        // Probe all child directories which are a potential Python version number, and search for x64\python3.dll
-                        foreach (var directory in
-                                pythonDirectory
-                                    .GetDirectories("3.*", SearchOption.TopDirectoryOnly)
-                                    .OrderByDescending(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                        // Probe all child directories which are a potential Python version number, and search for x64\{library}
+                        foreach (var (directory, version) in
+                                OrderByVersionDescending(
+                                    pythonDirectory.GetDirectories("3.*", SearchOption.TopDirectoryOnly),
+                                    name => name))
                         {
                             if (!directory.GetDirectories("x64", SearchOption.TopDirectoryOnly).Any())
                             {
@@ -108,24 +138,23 @@ namespace Objc.Dap
                                 continue;
                             }
 
-                            if (!directory.GetDirectories("x64", SearchOption.TopDirectoryOnly).Single().GetFiles("python3.dll").Any())
+                            if (!directory.GetDirectories("x64", SearchOption.TopDirectoryOnly).Single().GetFiles(fileName).Any())
                             {
-                                this.logger.LogInformation($"Skipping directory {directory.FullName} because it does not contain python3.dll in the x64 subdirectory.");
+                                this.logger.LogInformation($"Skipping directory {directory.FullName} because it does not contain {fileName} in the x64 subdirectory.");
                                 continue;
                             }
 
                             this.logger.LogInformation($"Found directory {directory.FullName}.");
-                            var version = new Version(directory.Name);
 
-                            if (version < minimumVersion)
+                            if (!IsAcceptable(version))
                             {
-                                this.logger.LogInformation($"Skipping directory {directory.FullName} because its version {version} is less than the minimum required version {minimumVersion}");
+                                this.logger.LogInformation($"Skipping directory {directory.FullName} because {DescribeRequirement()}");
                                 continue;
                             }
 
                             return directory
                                 .GetDirectories("x64", SearchOption.TopDirectoryOnly).Single()
-                                .GetFiles("python3.dll").Single();
+                                .GetFiles(fileName).Single();
                         }
                     }
                 }
@@ -133,6 +162,15 @@ namespace Objc.Dap
 
             return null;
         }
+
+        // Orders directories which are named after a Python version from newest to oldest. A string sort would
+        // rank 3.9 above 3.15. Directories without a valid version are ignored.
+        private static IEnumerable<(IDirectoryInfo Directory, Version Version)> OrderByVersionDescending(IEnumerable<IDirectoryInfo> directories, Func<string, string> getVersionText)
+            => directories
+                .Select(d => (Directory: d, Version: Version.TryParse(getVersionText(d.Name), out var version) ? version : null))
+                .Where(d => d.Version is not null)
+                .OrderByDescending(d => d.Version)
+                .Select(d => (d.Directory, d.Version!));
 
         public virtual string? GetPathVariable() => Environment.GetEnvironmentVariable("PATH");
         public virtual string? GetPythonLibraryPathVariable() => Environment.GetEnvironmentVariable("PYTHON3_LIBRARY_PATH");
