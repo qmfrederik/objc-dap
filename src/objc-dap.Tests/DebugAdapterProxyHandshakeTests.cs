@@ -147,7 +147,7 @@ namespace ObjcDap.Tests
             await stream.FlushAsync(TestContext.Current.CancellationToken);
         }
 
-        private static async Task<JsonElement> ReadMessageAsync(Stream stream)
+        internal static async Task<JsonElement> ReadMessageAsync(Stream stream)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             cts.CancelAfter(Timeout);
