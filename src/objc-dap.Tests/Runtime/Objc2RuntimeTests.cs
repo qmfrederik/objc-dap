@@ -676,6 +676,7 @@ namespace ObjcDap.Tests.Runtime
                 FileName = TestAssets.GetTargetPath(testName),
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
+                CreateNoWindow = true,
             };
 
             var process = Process.Start(psi);
