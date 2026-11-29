@@ -2,10 +2,11 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Abstractions;
+using System.Text.RegularExpressions;
 
 namespace Objc.Dap
 {
-    public class PythonLocator
+    public partial class PythonLocator
     {
         private readonly IFileSystem fileSystem;
         private readonly ILogger<PythonLocator> logger;
@@ -104,6 +105,45 @@ namespace Objc.Dap
                 }
             }
 
+            // Probe Python3XX folders in %LOCALAPPDATA%\Programs\Python, which is where the python.org installer
+            // puts a per-user installation. The 64-bit installation is in Python3XX, and the 32-bit one in Python3XX-32.
+            var programsPythonDirectory =
+                this.fileSystem.DirectoryInfo.New(
+                    Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Programs",
+                    "Python"));
+
+            if (programsPythonDirectory.Exists)
+            {
+                this.logger.LogInformation($"Inspecting Python installations in {programsPythonDirectory.FullName}");
+                foreach (var (directory, version) in
+                        OrderByVersionDescending(
+                            programsPythonDirectory.GetDirectories("Python3*", SearchOption.TopDirectoryOnly),
+                            name => ProgramsPythonFolderRegex().Match(name) is { Success: true } m ? $"3.{m.Groups[1].Value}" : string.Empty))
+                {
+                    this.logger.LogInformation($"Found directory {directory.FullName}.");
+
+                    if (!IsAcceptable(version))
+                    {
+                        this.logger.LogInformation($"Skipping directory {directory.FullName} because {DescribeRequirement()}");
+                        continue;
+                    }
+
+                    var python3File = this.fileSystem.FileInfo.New(Path.Combine(directory.FullName, fileName));
+
+                    if (python3File.Exists)
+                    {
+                        this.logger.LogInformation($"Found {fileName} at {python3File.FullName}");
+                        return python3File;
+                    }
+                    else
+                    {
+                        this.logger.LogInformation($"{fileName} not found in {directory.FullName}");
+                    }
+                }
+            }
+
             // Use the path environment variable, find Python installations, and then probe for {version}\x64 folders.
             var path = this.GetPathVariable();
 
@@ -162,6 +202,10 @@ namespace Objc.Dap
 
             return null;
         }
+
+        // Matches the 64-bit folders of the python.org installer, e.g. Python311 for Python 3.11.
+        [GeneratedRegex(@"^Python3(\d+)$", RegexOptions.IgnoreCase)]
+        private static partial Regex ProgramsPythonFolderRegex();
 
         // Orders directories which are named after a Python version from newest to oldest. A string sort would
         // rank 3.9 above 3.15. Directories without a valid version are ignored.

@@ -58,6 +58,40 @@ namespace ObjcDap.Tests
         }
 
         [WindowsFact]
+        public void TryFindPython3Runtime_SearchesInProgramsPython()
+        {
+            var fileSystem = new MockFileSystem();
+            var locator = new Mock<PythonLocator>(fileSystem, NullLogger<PythonLocator>.Instance)
+            {
+                CallBase = true,
+            };
+
+            locator.Setup(l => l.GetPythonLibraryPathVariable()).Returns((string?)null);
+            locator.Setup(l => l.GetPathVariable()).Returns((string?)null);
+
+            var pythonDirectory =
+                Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Programs",
+                "Python");
+
+            fileSystem
+                .Initialize()
+                .WithFile(Path.Combine(pythonDirectory, "Python311", "python311.dll"))
+                .WithFile(Path.Combine(pythonDirectory, "Python311", "python3.dll"))
+                .WithFile(Path.Combine(pythonDirectory, "Python39", "python3.dll"))
+                .WithFile(Path.Combine(pythonDirectory, "Python312-32", "python3.dll"));
+
+            Assert.Equal(
+                Path.Combine(pythonDirectory, "Python311", "python311.dll"),
+                locator.Object.TryFindPython3Runtime("python311.dll", new Version(3, 10))?.FullName);
+            Assert.Equal(
+                Path.Combine(pythonDirectory, "Python311", "python3.dll"),
+                locator.Object.TryFindPython3Runtime(null, new Version(3, 10))?.FullName);
+            Assert.Null(locator.Object.TryFindPython3Runtime("python312.dll", new Version(3, 10)));
+        }
+
+        [WindowsFact]
         public void TryFindPython3Runtime_SearchesInPath()
         {
             var fileSystem = new MockFileSystem();
