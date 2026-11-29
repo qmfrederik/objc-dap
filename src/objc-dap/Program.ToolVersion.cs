@@ -31,17 +31,15 @@ namespace Objc.Dap
 
             if (OperatingSystem.IsWindows() && lldbDapPath != null && lldbDapPath.Exists)
             {
-                FileVersionInfo lldbVersionInfo = FileVersionInfo.GetVersionInfo(Path.GetFullPath(lldbDapPath.FullName));
-                lldbVersion = new Version(lldbVersionInfo.FileMajorPart, lldbVersionInfo.FileMinorPart, lldbVersionInfo.FileBuildPart);
+                lldbVersion = FileVersionInfo.GetVersionInfo(Path.GetFullPath(lldbDapPath.FullName)).ToVersion();
             }
 
             if (OperatingSystem.IsWindows() && python3Library != null && python3Library.Exists)
             {
-                FileVersionInfo pythonVersionInfo = FileVersionInfo.GetVersionInfo(Path.GetFullPath(python3Library.FullName));
-                pythonVersion = new Version(pythonVersionInfo.FileMajorPart, pythonVersionInfo.FileMinorPart, pythonVersionInfo.FileBuildPart, pythonVersionInfo.FilePrivatePart);
+                pythonVersion = FileVersionInfo.GetVersionInfo(Path.GetFullPath(python3Library.FullName)).ToVersion();
             }
 
-            Console.WriteLine($"lldb-dap.exe: {lldbDapPath?.FullName} ({lldbVersion})");
+            Console.WriteLine($"lldb-dap.exe: {lldbDapPath?.FullName} ({lldbVersion?.ToString(3)})");
             Console.WriteLine($"python3.dll:  {python3Library?.FullName} ({pythonVersion})");
         }
 

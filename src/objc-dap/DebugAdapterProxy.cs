@@ -66,6 +66,8 @@ namespace Objc.Dap
         {
             // This method runs synchronously to ensure any errors are propagated to the caller immediately.
             // RunLoop is asynchronous.
+            this.LogTools();
+
             var startInfo = new ProcessStartInfo(this.options.LldbDapPath.FullName)
             {
                 RedirectStandardInput = true,
@@ -95,6 +97,35 @@ namespace Objc.Dap
             this.logger.LogInformation("Started {FileName} with process ID {ProcessId}.", startInfo.FileName, process.Id);
 
             return RunLoopAsync(process, cancellationToken);
+        }
+
+        // Logs the files lldb-dap depends on, to help troubleshooting when it cannot be started. Called before
+        // lldb-dap is started, so the files may not exist.
+        private void LogTools()
+        {
+            this.LogTool("lldb-dap", this.options.LldbDapPath);
+            this.LogTool("Python 3 library", this.options.Python3Library);
+        }
+
+        private void LogTool(string name, FileInfo? file)
+        {
+            if (file is null)
+            {
+                this.logger.LogInformation("{Tool} not found.", name);
+                return;
+            }
+
+            if (!file.Exists)
+            {
+                this.logger.LogWarning("The {Tool} at {Path} does not exist.", name, file.FullName);
+                return;
+            }
+
+            this.logger.LogInformation(
+                "Using {Tool} at {Path} (version {Version}).",
+                name,
+                file.FullName,
+                FileVersionInfo.GetVersionInfo(file.FullName).ToVersion());
         }
 
         private async Task RunLoopAsync(IProcess process, CancellationToken cancellationToken)
