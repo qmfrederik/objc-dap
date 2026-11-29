@@ -54,7 +54,7 @@ namespace Objc.Dap
             this.references = references ?? throw new ArgumentNullException(nameof(references));
         }
 
-        protected override void ProxyMessage(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target)
+        protected override void ProxyMessage(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target)
         {
             if (message is Request request)
             {
@@ -127,7 +127,7 @@ namespace Objc.Dap
 
                 var variablesResponseMessage = this.CreateMessage(variablesResponse, DebugAdapterSerializerContext.Default.Response);
 #if DEBUG
-                var variablesResponseString = Encoding.UTF8.GetString(variablesResponseMessage.Value.Span);
+                var variablesResponseString = Encoding.UTF8.GetString(variablesResponseMessage.HeaderAndPayloadBytes.Span);
                 var inputString = Encoding.UTF8.GetString(messageWithHeader);
 #endif
                 target.Enqueue(variablesResponseMessage);
@@ -272,7 +272,7 @@ namespace Objc.Dap
         // Once LLDB does this, this code, MemberAccessChain and the tests for them can be removed.
         //
         // Returns true if the request was taken over by the proxy and must not be forwarded.
-        private bool TryEvaluateMemberAccess(EvaluateRequest request, ReadOnlySequence<byte> messageWithHeader)
+        private bool TryEvaluateMemberAccess(EvaluateRequest request, ReadOnlySpan<byte> messageWithHeader)
         {
             if (request.Arguments?.Context is not (EvaluateArguments.HoverContext or EvaluateArguments.WatchContext)
                 || !MemberAccessChain.TryParse(request.Arguments.Expression, out var chain))

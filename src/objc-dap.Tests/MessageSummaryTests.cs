@@ -1,5 +1,4 @@
 using Objc.Dap;
-using System.Buffers;
 using System.Text;
 
 namespace ObjcDap.Tests
@@ -16,46 +15,19 @@ namespace ObjcDap.Tests
         [InlineData("{}", "unknown")]
         public void Describe_ReturnsSummary(string json, string expected)
         {
-            Assert.Equal(expected, MessageSummary.Describe(ToSequence(json)));
+            Assert.Equal(expected, MessageSummary.Describe(Encoding.UTF8.GetBytes(json)));
         }
 
         [Fact]
         public void Describe_MalformedJson_ReturnsWhatWasParsed()
         {
-            Assert.Equal("request command=next seq=3", MessageSummary.Describe(ToSequence("""{"seq":3,"type":"request","command":"next","arguments":{""")));
+            Assert.Equal("request command=next seq=3", MessageSummary.Describe("""{"seq":3,"type":"request","command":"next","arguments":{"""u8));
         }
 
         [Fact]
         public void Describe_NotJson_DoesNotThrow()
         {
-            Assert.Equal("unknown", MessageSummary.Describe(ToSequence("not json")));
-        }
-
-        [Fact]
-        public void Describe_MultipleSegments_Works()
-        {
-            var first = new Segment(Encoding.UTF8.GetBytes("""{"seq":1,"type":"requ"""));
-            var last = first.Append(Encoding.UTF8.GetBytes("""est","command":"next"}"""));
-            var sequence = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
-
-            Assert.Equal("request command=next seq=1", MessageSummary.Describe(sequence));
-        }
-
-        private static ReadOnlySequence<byte> ToSequence(string json) => new(Encoding.UTF8.GetBytes(json));
-
-        private sealed class Segment : ReadOnlySequenceSegment<byte>
-        {
-            public Segment(ReadOnlyMemory<byte> memory)
-            {
-                this.Memory = memory;
-            }
-
-            public Segment Append(ReadOnlyMemory<byte> memory)
-            {
-                var next = new Segment(memory) { RunningIndex = this.RunningIndex + this.Memory.Length };
-                this.Next = next;
-                return next;
-            }
+            Assert.Equal("unknown", MessageSummary.Describe("not json"u8));
         }
     }
 }

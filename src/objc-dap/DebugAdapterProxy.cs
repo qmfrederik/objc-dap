@@ -132,14 +132,17 @@ namespace Objc.Dap
         {
             using (process)
             {
+                var clientReader = new DebugAdapterReader(PipeReader.Create(this.options.Input));
+                var lldbReader = new DebugAdapterReader(PipeReader.Create(process.StandardOutput));
+
                 var exitLogged = this.LogExitAsync(process, cancellationToken);
 
                 try
                 {
                     await Task.WhenAny(
-                        this.DapProxyLoopAsync(this.options.Input, this.serverQueue, ClientToProxy, cancellationToken),
+                        this.DapProxyLoopAsync(clientReader, this.serverQueue, ClientToProxy, cancellationToken),
                         this.DapProxyLoopAsync(this.serverQueue, process.StandardInput, ProxyToLldb, cancellationToken),
-                        this.DapProxyLoopAsync(process.StandardOutput, this.clientQueue, LldbToProxy, cancellationToken),
+                        this.DapProxyLoopAsync(lldbReader, this.clientQueue, LldbToProxy, cancellationToken),
                         this.DapProxyLoopAsync(this.clientQueue, this.options.Output, ProxyToClient, cancellationToken),
                         process.StandardError.CopyToAsync(this.options.Error, cancellationToken));
                 }
@@ -198,18 +201,16 @@ namespace Objc.Dap
             {
                 if (this.logger.IsEnabled(LogLevel.Debug))
                 {
-                    // Skip the Content-Length header.
-                    var headerLength = message.Value.Span.IndexOf("\r\n\r\n"u8) + 4;
-                    this.TraceMessage(direction, new ReadOnlySequence<byte>(message.Value.Slice(headerLength)));
+                    this.TraceMessage(direction, message.PayloadBytes.Span);
                 }
 
-                await target.WriteAsync(message.Value, cancellationToken);
+                await target.WriteAsync(message.HeaderAndPayloadBytes, cancellationToken);
                 message.Dispose();
             }
         }
 
         // Logs a summary of the message at the Debug level, and the full message at the Trace level.
-        private void TraceMessage(string direction, ReadOnlySequence<byte> body)
+        private void TraceMessage(string direction, ReadOnlySpan<byte> body)
         {
             if (this.logger.IsEnabled(LogLevel.Trace))
             {
@@ -221,107 +222,83 @@ namespace Objc.Dap
             }
         }
 
-        //Asynchronously reads Debug Adapter Protocol messages from a source stream, parses framed JSON payloads, and
-        /// advances the reader as messages are consumed.
-        /// <remarks>Expects DAP framing with a single Content-Length header, followed by \r\n\r\n and a
-        /// UTF-8 JSON payload.</remarks>Stream that provides incoming protocol data.Stream intended to receive proxied protocol data.Token that cancels pending reads and stops the loop.A task that completes when the source stream is completed or cancellation is requested.
-        private async Task DapProxyLoopAsync(Stream source, AsyncQueue<Message?> target, string direction, CancellationToken cancellationToken)
+        /// <summary>
+        /// Asynchronously reads Debug Adapter Protocol messages from a reader, and proxies them to the target queue until
+        /// the reader is completed, at which point <see langword="null"/> is added to the queue.
+        /// </summary>
+        /// <param name="reader">Reader that provides incoming protocol data.</param>
+        /// <param name="target">Queue intended to receive proxied protocol data.</param>
+        /// <param name="direction">Direction of the message flow.</param>
+        /// <param name="cancellationToken">Token that cancels pending reads and stops the loop.</param>
+        /// <returns>A task that completes when the reader is completed or cancellation is requested.</returns>
+        private async Task DapProxyLoopAsync(DebugAdapterReader reader, AsyncQueue<Message?> target, string direction, CancellationToken cancellationToken)
         {
-            var reader = PipeReader.Create(source);
+            ArgumentNullException.ThrowIfNull(reader);
 
             while (true)
             {
-                var result = await reader.ReadAsync(cancellationToken);
-                if (result.IsCompleted)
+                var message = await reader.ReadAsync(cancellationToken);
+
+                if (message == null)
                 {
                     target.Enqueue(null);
                     return;
                 }
 
-                var buffer = result.Buffer;
-
-                // Only a single header is supported, i.e. finding the first '\r' character will get us
-                // to the end of Content-Length:
-                // Content-Length: 119\r\n
-                // \r\n
-                // {
-                //     "seq": 153,
-                //     "type": "request",
-                //     "command": "next",
-                //     "arguments": {
-                //         "threadId": 3
-                //     }
-                // }
-                SequencePosition? position = buffer.PositionOf((byte)'\r');
-
-                if (position != null)
+                // The proxy methods copy what they need, so the message can be returned to the pool afterwards.
+                using (message)
                 {
-                    var header = Encoding.ASCII.GetString(buffer.Slice(0, position.Value));
-                    var length = int.Parse(header.Substring(16, header.Length - 16));
+                    this.TraceMessage(direction, message.PayloadBytes.Span);
 
-                    if (buffer.Length >= header.Length + 4 /* \r\n\r\n */ + length)
+                    var headerAndPayloadBytes = message.HeaderAndPayloadBytes.Span;
+                    var payloadBytes = message.PayloadBytes.Span;
+                    var jsonReader = new Utf8JsonReader(payloadBytes);
+
+                    switch (message.Type)
                     {
-                        var message = buffer.Slice(header.Length + 4, length);
-                        var messageWithHeader = buffer.Slice(0, header.Length + 4 + length);
+                        case ProtocolMessageType.Request:
+                            var request = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Request)!;
+                            this.ProxyRequest(headerAndPayloadBytes, payloadBytes, request, target);
+                            break;
 
-                        this.TraceMessage(direction, message);
+                        case ProtocolMessageType.Response:
+                            var response = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Response)!;
+                            this.ProxyResponse(headerAndPayloadBytes, payloadBytes, response, target);
+                            break;
 
-                        var jsonReader = new Utf8JsonReader(message);
-                        var value = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.ProtocolMessage)!;
+                        case ProtocolMessageType.Event:
+                            var @event = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Event)!;
+                            this.ProxyEvent(headerAndPayloadBytes, payloadBytes, @event, target);
+                            break;
 
-                        // Reset the reader
-                        jsonReader = new Utf8JsonReader(message);
-
-                        switch (value.Type)
-                        {
-                            case ProtocolMessageType.Request:
-                                var request = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Request)!;
-                                this.ProxyRequest(messageWithHeader, message, request, target);
-                                break;
-
-                            case ProtocolMessageType.Response:
-                                var response = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Response)!;
-                                this.ProxyResponse(messageWithHeader, message, response, target);
-                                break;
-
-                            case ProtocolMessageType.Event:
-                                var @event = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Event)!;
-                                this.ProxyEvent(messageWithHeader, message, @event, target);
-                                break;
-
-                            default:
-                                this.ProxyMessage(messageWithHeader, message, value, target);
-                                break;
-                        }
-
-                        reader.AdvanceTo(message.End);
-                        continue;
+                        default:
+                            var value = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.ProtocolMessage)!;
+                            this.ProxyMessage(headerAndPayloadBytes, payloadBytes, value, target);
+                            break;
                     }
                 }
-
-                reader.AdvanceTo(buffer.Start, buffer.End);
             }
         }
 
-        protected void ProxyRequest(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, Request request, AsyncQueue<Message?> target)
+        protected void ProxyRequest(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, Request request, AsyncQueue<Message?> target)
         {
             this.ProxyMessage(messageWithHeader, messageBytes, request, target);
         }
 
-        protected void ProxyResponse(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, Response response, AsyncQueue<Message?> target)
+        protected void ProxyResponse(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, Response response, AsyncQueue<Message?> target)
         {
             this.ProxyMessage(messageWithHeader, messageBytes, response, target);
         }
 
-        protected void ProxyEvent(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, Event @event, AsyncQueue<Message?> target)
+        protected void ProxyEvent(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, Event @event, AsyncQueue<Message?> target)
         {
             this.ProxyMessage(messageWithHeader, messageBytes, @event, target);
         }
 
-        protected virtual void ProxyMessage(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target)
+        protected virtual void ProxyMessage(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target)
         {
-            var owner = this.memoryPool.Rent((int)messageWithHeader.Length);
-            var messageMemory = owner.Memory.Slice(0, (int)messageWithHeader.Length);
+            var owner = this.memoryPool.Rent(messageWithHeader.Length);
+            var messageMemory = owner.Memory.Slice(0, messageWithHeader.Length);
 
             messageWithHeader.CopyTo(messageMemory.Span);
 
