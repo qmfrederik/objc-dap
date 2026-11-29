@@ -144,6 +144,9 @@ namespace Objc.Dap
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton<DebugAdapterProxy, Objc2DebugAdapterProxy>();
             services.AddSingleton(lldbDapLocatorOptions);
+            services.AddSingleton<IFileSystem, FileSystem>();
+            services.AddSingleton<PortableExecutableImportsReader>();
+            services.AddSingleton<PythonLocator>();
             services.AddSingleton<LldbDapLocator>();
             services.AddSingleton((sp) => sp.GetRequiredService<LldbDapLocator>().Locate());
 
