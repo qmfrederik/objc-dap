@@ -1,4 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Abstractions;
 
 namespace Objc.Dap
@@ -12,6 +14,12 @@ namespace Objc.Dap
         {
             this.fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        protected PythonLocator()
+        {
+            this.fileSystem = new FileSystem();
+            this.logger = NullLogger<PythonLocator>.Instance;
         }
 
         public IFileInfo? TryFindPython3Runtime(Version minimumVersion)

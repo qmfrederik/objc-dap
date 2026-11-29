@@ -163,13 +163,13 @@ namespace ObjcDap.Tests
 
                 var options = new DebugAdapterOptions()
                 {
-                    LldbDapPath = new FileInfo("lldb-dap"),
                     Input = Stream.Null,
                     Output = Stream.Null,
                     Error = Stream.Null,
                 };
 
                 this.proxy = new TestProxy(
+                    new LldbDapOptions(),
                     options,
                     new Objc2Runtime(this.Reader.Object, NullLogger<Objc2Runtime>.Instance),
                     this.References);
@@ -213,8 +213,8 @@ namespace ObjcDap.Tests
 
         private sealed class TestProxy : Objc2DebugAdapterProxy
         {
-            public TestProxy(DebugAdapterOptions options, Objc2Runtime runtime, VariableReferenceStore references)
-                : base(options, new SystemProcessLauncher(), runtime, references, NullLogger<DebugAdapterProxy>.Instance)
+            public TestProxy(LldbDapOptions lldbDapOptions, DebugAdapterOptions options, Objc2Runtime runtime, VariableReferenceStore references)
+                : base(lldbDapOptions, options, new SystemProcessLauncher(), runtime, references, NullLogger<DebugAdapterProxy>.Instance)
             {
             }
 

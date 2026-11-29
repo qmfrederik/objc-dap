@@ -31,10 +31,11 @@ namespace ObjcDap.Tests
                 Input = Stream.Null,
                 Output = Stream.Null,
                 Error = Stream.Null,
-                LldbDapPath = new FileInfo("C:\\InvalidPath\\invalid-executable.exe"),
-                Python3Library = Program.TryFindPyton3Library(),
             });
-
+            services.AddSingleton(new LldbDapOptions()
+            {
+                LldbDapPath = new FileInfo("C:\\InvalidPath\\invalid-executable.exe"),
+            });
             using var provider = services.BuildServiceProvider();
             var proxy = provider.GetRequiredService<DebugAdapterProxy>();
 
@@ -114,7 +115,7 @@ namespace ObjcDap.Tests
             launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(new FakeProcess());
 
             var logger = new FakeLogger<DebugAdapterProxy>();
-            var proxy = CreateProxy(launcher.Object, Stream.Null, logger);
+            var proxy = CreateProxy(launcher.Object, Stream.Null, logger, withPython3: false);
 
             await proxy.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
@@ -168,15 +169,18 @@ namespace ObjcDap.Tests
         private static readonly FileInfo FakeLldbDap = new FileInfo(Environment.ProcessPath!);
         private static readonly FileInfo FakePython3 = new FileInfo(typeof(DebugAdapterProxyTests).Assembly.Location);
 
-        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger, FileInfo? python3Library = null, FileInfo? lldbDapPath = null)
+        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger, FileInfo? python3Library = null, FileInfo? lldbDapPath = null, bool withPython3 = true)
             => new DebugAdapterProxy(
+                new LldbDapOptions()
+                {
+                    LldbDapPath = lldbDapPath ?? FakeLldbDap,
+                    Python3RuntimePath = withPython3 ? python3Library ?? FakePython3 : null,
+                },
                 new DebugAdapterOptions()
                 {
                     Input = input,
                     Output = Stream.Null,
                     Error = Stream.Null,
-                    LldbDapPath = lldbDapPath ?? FakeLldbDap,
-                    Python3Library = python3Library,
                 },
                 launcher,
                 logger);

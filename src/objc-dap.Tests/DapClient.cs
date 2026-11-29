@@ -6,6 +6,7 @@ using Nerdbank.Streams;
 using Objc.Dap;
 using Objc.Dap.Runtime;
 using System.Diagnostics;
+using System.IO.Abstractions;
 using System.Text;
 using Variable = Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages.Variable;
 namespace ObjcDap.Tests
@@ -55,13 +56,17 @@ namespace ObjcDap.Tests
             services.AddSingleton<Objc2Runtime>();
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton(ProcessMemoryReader.Create());
+            services.AddSingleton<LldbDapLocator>();
+            services.AddSingleton(new LldbDapLocatorOptions());
+            services.AddSingleton<LldbDapOptions>(sp => sp.GetRequiredService<LldbDapLocator>().Locate());
+            services.AddSingleton<IFileSystem, FileSystem>();
+            services.AddSingleton<PortableExecutableImportsReader>();
+            services.AddSingleton<PythonLocator>();
             services.AddSingleton(new DebugAdapterOptions()
             {
                 Input = this.serverStream,
                 Output = this.serverStream,
                 Error = this.errorStream,
-                LldbDapPath = Program.DefaultLldbDapPath()!,
-                Python3Library = Program.DefaultPython3RuntimePath(),
             });
 
             this.provider = services.BuildServiceProvider();

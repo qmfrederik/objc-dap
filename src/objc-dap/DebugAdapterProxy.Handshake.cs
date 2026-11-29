@@ -52,7 +52,7 @@ namespace Objc.Dap
                 {
                 }
 
-                var message = DescribeExit(this.options.LldbDapPath.FullName, exitCode, this.options.Python3Library);
+                var message = DescribeExit(this.lldbDapOptions.LldbDapPath.FullName, exitCode, this.lldbDapOptions.Python3RuntimePath);
                 this.logger.LogError("Failed to read the Initialize response from lldb-dap. {Message}", message);
 
                 var initializeRequest = JsonSerializer.Deserialize(initializeMessage.PayloadBytes.Span, DebugAdapterSerializerContext.Default.Request)!;
