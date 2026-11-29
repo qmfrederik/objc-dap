@@ -90,7 +90,7 @@ namespace ObjcDap.Tests
 
             var message = Assert.Single(harness.Forwarded);
             var expected = Encoding.UTF8.GetBytes($"Content-Length: {Encoding.UTF8.GetByteCount(json)}\r\n\r\n{json}");
-            Assert.Equal(expected, message.Value.ToArray());
+            Assert.Equal(expected, message.HeaderAndPayloadBytes.ToArray());
             Assert.Equal(ProtocolMessageType.Request, message.Type);
         }
 
@@ -207,7 +207,7 @@ namespace ObjcDap.Tests
                     _ => protocolMessage,
                 };
 
-                this.proxy.Send(new ReadOnlySequence<byte>(withHeader), new ReadOnlySequence<byte>(message), protocolMessage, this.target);
+                this.proxy.Send(withHeader, message, protocolMessage, this.target);
             }
         }
 
@@ -220,7 +220,7 @@ namespace ObjcDap.Tests
 
             public AsyncQueue<Message?> Client => this.ClientQueue;
 
-            public void Send(ReadOnlySequence<byte> messageWithHeader, ReadOnlySequence<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target) =>
+            public void Send(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target) =>
                 this.ProxyMessage(messageWithHeader, messageBytes, message, target);
         }
     }

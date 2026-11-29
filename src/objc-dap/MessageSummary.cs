@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
@@ -12,7 +11,7 @@ namespace Objc.Dap
         /// by scanning the top-level properties of its JSON body.
         /// </summary>
         /// <param name="body">The JSON body of the message, without the <c>Content-Length</c> header.</param>
-        public static string Describe(ReadOnlySequence<byte> body)
+        public static string Describe(ReadOnlySpan<byte> body)
         {
             string? type = null;
             string? command = null;
