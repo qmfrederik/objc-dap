@@ -132,10 +132,15 @@ namespace ObjcDap.Tests
 
             var logger = new FakeLogger<DebugAdapterProxy>();
 
-            // A client which never sends anything and never goes away.
-            var proxy = CreateProxy(launcher.Object, new Pipe().Reader.AsStream(), logger);
+            // A client which sends the Initialize request, and never goes away.
+            var (client, server) = Nerdbank.Streams.FullDuplexStream.CreatePair();
+            var proxy = CreateProxy(launcher.Object, server, logger);
 
             var run = proxy.RunAsync(TestContext.Current.CancellationToken);
+            await DebugAdapterProxyHandshakeTests.WriteMessageAsync(client, DebugAdapterProxyHandshakeTests.InitializeRequest);
+
+            // lldb-dap exits after the handshake. When it exits before that, the client gets an error response instead.
+            await process.WriteOutputAsync(DebugAdapterProxyHandshakeTests.InitializeResponse);
             process.Exit(exitCode);
             await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 

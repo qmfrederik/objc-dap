@@ -28,6 +28,16 @@ namespace ObjcDap.Tests
 
         public Task<int> WaitForExitAsync(CancellationToken cancellationToken) => this.exit.Task.WaitAsync(cancellationToken);
 
+        /// <summary>
+        /// Writes a message to the standard output of the process.
+        /// </summary>
+        public async Task WriteOutputAsync(string json)
+        {
+            var body = System.Text.Encoding.UTF8.GetBytes(json);
+            await this.output.Writer.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n"));
+            await this.output.Writer.WriteAsync(body);
+        }
+
         public void Exit(int exitCode)
         {
             this.exit.TrySetResult(exitCode);

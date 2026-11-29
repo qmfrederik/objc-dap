@@ -12,7 +12,7 @@ namespace Objc.Dap
     /// <summary>
     /// Proxies Debug Adapter Protocol traffic between configured streams and an `lldb-dap` process.
     /// </summary>
-    public class DebugAdapterProxy
+    public partial class DebugAdapterProxy
     {
         private readonly DebugAdapterOptions options;
         private readonly IProcessLauncher processLauncher;
@@ -139,6 +139,11 @@ namespace Objc.Dap
 
                 try
                 {
+                    if (!await this.HandshakeAsync(process, clientReader, lldbReader, exitLogged, cancellationToken))
+                    {
+                        return;
+                    }
+
                     await Task.WhenAny(
                         this.DapProxyLoopAsync(clientReader, this.serverQueue, ClientToProxy, cancellationToken),
                         this.DapProxyLoopAsync(this.serverQueue, process.StandardInput, ProxyToLldb, cancellationToken),
@@ -168,7 +173,8 @@ namespace Objc.Dap
         }
 
         // Logs the exit of lldb-dap, whether it exited on its own or was stopped by the proxy.
-        private async Task LogExitAsync(IProcess process, CancellationToken cancellationToken)
+        // Returns the exit code, if it could be determined.
+        private async Task<int?> LogExitAsync(IProcess process, CancellationToken cancellationToken)
         {
             int exitCode;
 
@@ -178,12 +184,12 @@ namespace Objc.Dap
             }
             catch (OperationCanceledException)
             {
-                return;
+                return null;
             }
             catch (Exception ex)
             {
                 this.logger.LogWarning(ex, "Could not wait for lldb-dap to exit: {Message}", ex.Message);
-                return;
+                return null;
             }
 
             this.logger.Log(
@@ -191,6 +197,8 @@ namespace Objc.Dap
                 "lldb-dap exited with exit code {ExitCode} (0x{ExitCodeHex:X8}).",
                 exitCode,
                 exitCode);
+
+            return exitCode;
         }
 
         private async Task DapProxyLoopAsync(AsyncQueue<Message?> queue, Stream target, string direction, CancellationToken cancellationToken)
