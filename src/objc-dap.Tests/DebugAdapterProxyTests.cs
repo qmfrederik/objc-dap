@@ -96,6 +96,11 @@ namespace ObjcDap.Tests
                 records,
                 r =>
                 {
+                    Assert.Equal(LogLevel.Information, r.Level);
+                    Assert.Contains("objc-dap version", r.Message);
+                },
+                r =>
+                {
                     Assert.Equal(LogLevel.Warning, r.Level);
                     Assert.Contains("lldb-dap at", r.Message);
                     Assert.Contains("lldb-dap-missing", r.Message);

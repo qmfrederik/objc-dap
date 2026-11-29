@@ -68,6 +68,10 @@ namespace Objc.Dap
         {
             // This method runs synchronously to ensure any errors are propagated to the caller immediately.
             // RunLoop is asynchronous.
+            this.logger.LogInformation(
+                "objc-dap version {Version} ({Configuration} build) starting.",
+                ThisAssembly.AssemblyInformationalVersion,
+                ThisAssembly.AssemblyConfiguration);
             this.LogTools();
 
             var startInfo = new ProcessStartInfo(this.lldbDapOptions.LldbDapPath.FullName)
@@ -141,7 +145,8 @@ namespace Objc.Dap
 
                 try
                 {
-                    if (!await this.HandshakeAsync(process, clientReader, lldbReader, exitLogged, cancellationToken))
+                    var handshakeOk = await this.HandshakeAsync(process, clientReader, lldbReader, exitLogged, cancellationToken);
+                    if (!handshakeOk)
                     {
                         return;
                     }
