@@ -5,6 +5,7 @@ namespace Objc.Dap.Protocol
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", IgnoreUnrecognizedTypeDiscriminators = true)]
     [JsonDerivedType(typeof(VariablesResponse), VariablesResponse.CommandName)]
     [JsonDerivedType(typeof(EvaluateResponse), EvaluateResponse.CommandName)]
+    [JsonDerivedType(typeof(InitializeResponse), InitializeResponse.CommandName)]
     public class Response : ProtocolMessage
     {
         [JsonPropertyName("type")]
