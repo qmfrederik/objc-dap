@@ -52,7 +52,7 @@ namespace Objc.Dap
                 {
                 }
 
-                var message = DescribeExit(this.lldbDapOptions.LldbDapPath.FullName, exitCode, this.lldbDapOptions.Python3RuntimePath);
+                var message = DescribeExit(this.lldbDapOptions.LldbDapPath.FullName, exitCode, this.lldbDapOptions.Python3RuntimePath, this.lldbDapOptions.Python3RuntimeName);
                 this.logger.LogError("Failed to read the Initialize response from lldb-dap. {Message}", message);
 
                 var initializeRequest = JsonSerializer.Deserialize(initializeMessage.PayloadBytes.Span, DebugAdapterSerializerContext.Default.Request)!;
@@ -97,18 +97,25 @@ namespace Objc.Dap
         /// <param name="lldbDapPath">The path of lldb-dap.</param>
         /// <param name="exitCode">The exit code of lldb-dap, if it could be determined.</param>
         /// <param name="python3Library">The Python 3 library which was made available to lldb-dap, if there is one.</param>
-        private static string DescribeExit(string lldbDapPath, int? exitCode, FileInfo? python3Library)
+        /// <param name="python3LibraryName">The name of the Python 3 library which lldb-dap depends on, if it is known.</param>
+        private static string DescribeExit(string lldbDapPath, int? exitCode, FileInfo? python3Library, string? python3LibraryName)
         {
             // Special-case Windows-specific exit codes.
             if (OperatingSystem.IsWindows())
             {
                 if (exitCode == NTSTATUS.STATUS_DLL_NOT_FOUND.Value || exitCode == DelayLoadModuleNotFound)
                 {
+                    var libraryName = python3LibraryName ?? Python3Library.StableAbiName;
+                    var exactVersion = Python3Library.GetExactVersion(libraryName);
+                    var install = exactVersion is null
+                        ? "Install Python 3.10 or later (64-bit)"
+                        : $"Install Python {exactVersion} (64-bit)";
+
                     var python = python3Library is null
-                        ? "objc-dap did not find python3.dll. Install Python 3.10 or later (64-bit), or set the PYTHON3_LIBRARY_PATH environment variable to the full path of python3.dll."
+                        ? $"objc-dap did not find {libraryName}. {install}, or set the PYTHON3_LIBRARY_PATH environment variable to the full path of {libraryName}."
                         : $"objc-dap added {python3Library.DirectoryName} to the PATH, but lldb-dap still cannot find a DLL it depends on.";
 
-                    return $"lldb-dap ({lldbDapPath}) could not start because a DLL it depends on was not found (exit code 0x{exitCode:X8}). lldb-dap needs python3.dll. {python}";
+                    return $"lldb-dap ({lldbDapPath}) could not start because a DLL it depends on was not found (exit code 0x{exitCode:X8}). lldb-dap needs {libraryName}. {python}";
                 }
 
                 if (exitCode == NTSTATUS.STATUS_INVALID_IMAGE_FORMAT.Value)

@@ -12,44 +12,6 @@ namespace Objc.Dap
 {
     public partial class Program
     {
-        /// <summary>
-        /// Attempts to locate the Python 3 library file on Windows.
-        /// </summary>
-        /// <remarks>Returns <see langword="null"/> on non-Windows platforms.</remarks>A <see cref="FileInfo"/> for the located Python 3 library; otherwise, <see langword="null"/>.
-        public static FileInfo? TryFindPyton3Library()
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return null;
-            }
-
-            var pythonDirectory =
-                new DirectoryInfo(
-                    Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Python"));
-
-            if (!pythonDirectory.Exists)
-            {
-                return null;
-            }
-
-            foreach (var directory in
-                    pythonDirectory
-                        .GetDirectories("pythoncore-3.*-64", SearchOption.TopDirectoryOnly)
-                        .OrderByDescending(d => d.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                var python3File = new FileInfo(Path.Combine(directory.FullName, "python3.dll"));
-
-                if (python3File.Exists)
-                {
-                    return python3File;
-                }
-            }
-
-            return null;
-        }
-
         public static int Main(string[] args)
         {
             RootCommand rootCommand = new("Debug Adapter for Objective-C applications");
@@ -144,6 +106,9 @@ namespace Objc.Dap
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton<DebugAdapterProxy, Objc2DebugAdapterProxy>();
             services.AddSingleton(lldbDapLocatorOptions);
+            services.AddSingleton<IFileSystem, FileSystem>();
+            services.AddSingleton<PortableExecutableImportsReader>();
+            services.AddSingleton<PythonLocator>();
             services.AddSingleton<LldbDapLocator>();
             services.AddSingleton((sp) => sp.GetRequiredService<LldbDapLocator>().Locate());
 

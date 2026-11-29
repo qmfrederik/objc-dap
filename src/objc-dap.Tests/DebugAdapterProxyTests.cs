@@ -96,6 +96,11 @@ namespace ObjcDap.Tests
                 records,
                 r =>
                 {
+                    Assert.Equal(LogLevel.Information, r.Level);
+                    Assert.Contains("objc-dap version", r.Message);
+                },
+                r =>
+                {
                     Assert.Equal(LogLevel.Warning, r.Level);
                     Assert.Contains("lldb-dap at", r.Message);
                     Assert.Contains("lldb-dap-missing", r.Message);
@@ -273,8 +278,8 @@ namespace ObjcDap.Tests
                         VariablesReference = person.VariablesReference,
                     }).Variables;
 
-                // Depending on the platform, lldb nests the instance variables in an "(anonymous)" node or reports them directly.
-                var anonymous = members.SingleOrDefault(s => s.Name == "(anonymous)");
+                // Depending on the version of lldb, it nests the instance variables in an "(anonymous)" or "<null>" node, or reports them directly.
+                var anonymous = members.SingleOrDefault(s => s.Name is "(anonymous)" or "<null>" || s.Type?.Contains("(anonymous") == true);
                 var instanceVariables = anonymous is null
                     ? members
                     : client.Host.SendRequestSync(

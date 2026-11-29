@@ -57,7 +57,10 @@ namespace ObjcDap.Tests
             services.AddSingleton<VariableReferenceStore>();
             services.AddSingleton(ProcessMemoryReader.Create());
             services.AddSingleton<LldbDapLocator>();
-            services.AddSingleton(new LldbDapLocatorOptions());
+            services.AddSingleton(new LldbDapLocatorOptions()
+            {
+                LldbDapPathEnvironmentVariable = Environment.GetEnvironmentVariable("LLDB_DAP_PATH"),
+            });
             services.AddSingleton<LldbDapOptions>(sp => sp.GetRequiredService<LldbDapLocator>().Locate());
             services.AddSingleton<IFileSystem, FileSystem>();
             services.AddSingleton<PortableExecutableImportsReader>();
