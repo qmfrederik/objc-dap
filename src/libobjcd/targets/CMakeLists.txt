@@ -71,6 +71,10 @@ add_executable(ObjcRuntime_CanReadInstanceVariables ObjcRuntime_CanReadInstanceV
 target_compile_options(ObjcRuntime_CanReadInstanceVariables PRIVATE -O0)
 target_link_libraries(ObjcRuntime_CanReadInstanceVariables PRIVATE gnustep::gnustep)
 
+add_executable(ObjcRuntime_CanReadException ObjcRuntime_CanReadException.m)
+target_compile_options(ObjcRuntime_CanReadException PRIVATE -O0)
+target_link_libraries(ObjcRuntime_CanReadException PRIVATE gnustep::gnustep)
+
 # Copy required DLLs to the build directory on Windows after building the target executable.
 if(WIN32)
     add_custom_command(TARGET target POST_BUILD
