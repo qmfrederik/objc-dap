@@ -12,10 +12,15 @@ namespace ObjcDap.Tests
             this.outputHelper = outputHelper ?? throw new ArgumentNullException(nameof(outputHelper));
         }
 
+        private static string TypeWithoutPointer(string type) => type.EndsWith(" *") ? type.Substring(0, type.Length - 2) : type;
+
+        private DapClient<Objc2DebugAdapterProxy> CreateClient() =>
+            new DapClient<Objc2DebugAdapterProxy>(this.outputHelper, useNativeLldbDap: OperatingSystem.IsMacOS());
+
         [Fact]
         public async Task SimpleTarget_CanReadVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -28,20 +33,20 @@ namespace ObjcDap.Tests
 
                 var str = variables.SingleOrDefault(s => s.Name == "str");
                 Assert.NotNull(str);
-                Assert.Equal("NSConstantString *", str.Type);
+                NSTypeAssert.IsNSString(str.Type);
                 Assert.Equal("Hello, World!", str.Value);
                 Assert.Null(str.PresentationHint);
 
                 var dict = variables.SingleOrDefault(s => s.Name == "dict");
                 Assert.NotNull(dict);
-                Assert.Equal("GSDictionary *", dict.Type);
-                Assert.Equal("GSDictionary <1 item>", dict.Value);
+                NSTypeAssert.IsNSDictionary(dict.Type);
+                Assert.Equal($"{TypeWithoutPointer(dict.Type)} <1 item>", dict.Value);
                 Assert.Null(dict.PresentationHint);
 
                 var array = variables.SingleOrDefault(s => s.Name == "array");
                 Assert.NotNull(array);
-                Assert.Equal("GSInlineArray *", array.Type);
-                Assert.Equal("GSInlineArray <2 items>", array.Value);
+                NSTypeAssert.IsNSArray(array.Type);
+                Assert.Equal($"{TypeWithoutPointer(array.Type)} <2 items>", array.Value);
                 Assert.Null(array.PresentationHint);
 
                 client.Host.SendRequestSync(new DisconnectRequest());
@@ -53,7 +58,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandDictionary()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -98,7 +103,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandInstanceVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -139,7 +144,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanEvaluateObjectWithInstanceVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -180,7 +185,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandConstantString()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -192,7 +197,7 @@ namespace ObjcDap.Tests
                 var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
                 var str = variables.Single(s => s.Name == "str");
 
-                Assert.Equal("NSConstantString *", str.Type);
+                NSTypeAssert.IsNSString(str.Type);
                 Assert.True(str.VariablesReference > 0);
                 Assert.Equal(6, str.NamedVariables);
 
@@ -227,7 +232,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandArray()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -253,13 +258,13 @@ namespace ObjcDap.Tests
                     e =>
                     {
                         Assert.Equal("[0]", e.Name);
-                        Assert.Equal("NSString *", e.Type);
+                        NSTypeAssert.IsNSString(e.Type);
                         Assert.Equal("item1", e.Value);
                     },
                     e =>
                     {
                         Assert.Equal("[1]", e.Name);
-                        Assert.Equal("NSString *", e.Type);
+                        NSTypeAssert.IsNSString(e.Type);
                         Assert.Equal("item2", e.Value);
                     });
 
@@ -292,7 +297,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandSet()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -304,7 +309,7 @@ namespace ObjcDap.Tests
                 var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
                 var set = variables.Single(s => s.Name == "set");
 
-                Assert.Equal("GSSet *", set.Type);
+                NSTypeAssert.IsNSSet(set.Type);
                 Assert.True(set.VariablesReference > 0);
                 Assert.Equal(3, set.IndexedVariables);
                 Assert.Null(set.NamedVariables);
@@ -349,7 +354,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadData()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -361,7 +366,7 @@ namespace ObjcDap.Tests
                 var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
                 var data = variables.Single(s => s.Name == "data");
 
-                Assert.Equal("NSDataMalloc *", data.Type);
+                NSTypeAssert.IsNSData(data.Type);
                 Assert.Equal("<4 bytes: 01020304>", data.Value);
 
                 // The data has no children of its own, so it falls back to its instance variables.
@@ -405,7 +410,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadClass()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -438,7 +443,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadEmptyCollections()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -450,11 +455,16 @@ namespace ObjcDap.Tests
                 var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
 
                 // Empty collections are summarized, but there is nothing to expand.
-                foreach ((var name, var className) in new[] { ("emptyArray", "GSInlineArray"), ("emptyDictionary", "GSDictionary"), ("emptyMutableArray", "GSMutableArray") })
+                foreach ((string name, Action<string> assertClassName) in new (string, Action<string>)[]
+                    { 
+                        ("emptyArray", NSTypeAssert.IsNSArray),
+                        ("emptyDictionary", NSTypeAssert.IsNSDictionary),
+                        ("emptyMutableArray", NSTypeAssert.IsNSMutableArray)
+                    })
                 {
                     var variable = variables.Single(v => v.Name == name);
-                    Assert.Equal($"{className} *", variable.Type);
-                    Assert.Equal($"{className} <0 items>", variable.Value);
+                    assertClassName(variable.Type);
+                    Assert.Equal($"{TypeWithoutPointer(variable.Type)} <0 items>", variable.Value);
                     Assert.Equal(0, variable.IndexedVariables ?? 0);
                     Assert.Equal(0, variable.NamedVariables ?? 0);
                     Assert.True(variable.VariablesReference < VariableReferenceStore.FirstReference, "The proxy must not hand out a reference for an empty collection.");
@@ -474,7 +484,7 @@ namespace ObjcDap.Tests
         [InlineData("FFFFFFFFFFFFFFFF")]
         public async Task SimpleTarget_CanReadUninitializedVariables(string poison)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -518,7 +528,7 @@ namespace ObjcDap.Tests
         [InlineData("watch")]
         public async Task SimpleTarget_CanEvaluateObjects(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -530,12 +540,12 @@ namespace ObjcDap.Tests
                 var frameId = client.Host.SendRequestSync(new StackTraceRequest() { ThreadId = stoppedDetails.ThreadId!.Value }).StackFrames[0].Id;
 
                 var str = client.Host.SendRequestSync(new EvaluateRequest() { Expression = "str", FrameId = frameId, Context = ToContext(context) });
-                Assert.Equal("NSConstantString *", str.Type);
+                NSTypeAssert.IsNSString(str.Type);
                 Assert.Equal("Hello, World!", str.Result);
 
                 var array = client.Host.SendRequestSync(new EvaluateRequest() { Expression = "array", FrameId = frameId, Context = ToContext(context) });
-                Assert.Equal("GSInlineArray *", array.Type);
-                Assert.Equal("GSInlineArray <2 items>", array.Result);
+                NSTypeAssert.IsNSArray(array.Type);
+                Assert.Equal($"{TypeWithoutPointer(array.Type)} <2 items>", array.Result);
                 Assert.True(array.VariablesReference >= VariableReferenceStore.FirstReference);
                 Assert.Equal(2, array.IndexedVariables);
 
@@ -554,7 +564,7 @@ namespace ObjcDap.Tests
         [InlineData("clipboard")]
         public async Task SimpleTarget_LeavesOtherEvaluateContextsAlone(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -566,7 +576,7 @@ namespace ObjcDap.Tests
                 var frameId = client.Host.SendRequestSync(new StackTraceRequest() { ThreadId = stoppedDetails.ThreadId!.Value }).StackFrames[0].Id;
 
                 var array = client.Host.SendRequestSync(new LargeReferenceEvaluateRequest() { Args = { Expression = "array", FrameId = frameId, Context = ToContext(context) } });
-                Assert.Equal("NSArray *", array.Type);
+                NSTypeAssert.IsNSArray(array!.Type);
                 Assert.DoesNotContain("items", array.Result);
 
                 client.Host.SendRequestSync(new DisconnectRequest());
@@ -580,7 +590,7 @@ namespace ObjcDap.Tests
         [InlineData("watch")]
         public async Task SimpleTarget_CanEvaluateNestedInstanceVariables(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -604,7 +614,7 @@ namespace ObjcDap.Tests
                 Assert.Equal("43", friendAge.Result);
 
                 var friendName = Evaluate(" person -> friend -> name ");
-                Assert.StartsWith("NS", friendName.Type);
+                NSTypeAssert.IsNSString(friendName.Type);
                 Assert.Equal("Ford Prefect", friendName.Result);
 
                 // An object in the middle of the chain can also be the result, and can be expanded.
