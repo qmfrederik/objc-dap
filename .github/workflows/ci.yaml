@@ -22,7 +22,7 @@ jobs:
           .python3/bin/conan profile detect
         working-directory: src/libobjcd
       - name: Install libobjcd dependencies
-        run: .python3/bin/conan install conanfile-macos.txt -pr:a=default -of=conan --lockfile="" --build=missing
+        run: .python3/bin/conan install . -pr:a=default -of=conan --lockfile="" --build=missing
         working-directory: src/libobjcd
       - name: Configure and build targets
         run: |
@@ -80,7 +80,7 @@ jobs:
           conan profile list
       - name: Install libobjcd Dependencies
         run: |
-          conan install . -pr:a=windows-clang-vs2022 -of=conan
+          conan install . -pr:a=windows-clang-vs2022 -of=conan --lockfile-partial --lockfile-out=conan/conan.lock
         working-directory: src/libobjcd
       - name: Configure libobjcd
         run: |
@@ -202,7 +202,7 @@ jobs:
         working-directory: src/libobjcd/
       - name: Install libobjcd Dependencies
         run: |
-          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan
+          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan --lockfile-partial --lockfile-out=conan/conan.lock
         working-directory: src/libobjcd
       - name: Configure targets
         run: |
