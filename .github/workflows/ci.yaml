@@ -22,7 +22,7 @@ jobs:
           .python3/bin/conan profile detect
         working-directory: src/libobjcd
       - name: Install libobjcd dependencies
-        run: .python3/bin/conan install . -pr:a=default -of=conan --lockfile="" --build=missing
+        run: .python3/bin/conan install . -pr:a=default -of=conan --build=gnustep/*
         working-directory: src/libobjcd
       - name: Configure and build targets
         run: |
@@ -80,13 +80,8 @@ jobs:
           conan profile list
       - name: Install libobjcd Dependencies
         run: |
-          conan install . -pr:a=windows-clang-vs2022 -of=conan --lockfile-partial --lockfile-out=conan/conan.lock --build=gnustep/*
+          conan install . -pr:a=windows-clang-vs2022 -of=conan --build=gnustep/*
         working-directory: src/libobjcd
-      - name: Upload Conan lock
-        uses: actions/upload-artifact@v7
-        with:
-          name: conan-lock-windows-${{ matrix.name }}
-          path: src/libobjcd/conan/conan.lock
       - name: Configure libobjcd
         run: |
           cmake --preset release
@@ -207,13 +202,8 @@ jobs:
         working-directory: src/libobjcd/
       - name: Install libobjcd Dependencies
         run: |
-          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan --lockfile-partial --lockfile-out=conan/conan.lock --build=gnustep/*
+          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan --build=gnustep/*
         working-directory: src/libobjcd
-      - name: Upload Conan lock
-        uses: actions/upload-artifact@v7
-        with:
-          name: conan-lock-linux
-          path: src/libobjcd/conan/conan.lock
       - name: Configure targets
         run: |
           cmake --preset release

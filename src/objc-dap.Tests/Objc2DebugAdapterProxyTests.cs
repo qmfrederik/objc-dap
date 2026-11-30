@@ -411,7 +411,7 @@ namespace ObjcDap.Tests
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
                     program: "SimpleTarget_CanReadClass",
                     file: "SimpleTarget_CanReadClass.m",
-                    line: 8,
+                    line: 9,
                     cancellationToken: TestContext.Current.CancellationToken);
 
                 var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
