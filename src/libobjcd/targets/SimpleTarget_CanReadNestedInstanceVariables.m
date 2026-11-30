@@ -12,7 +12,7 @@
 @implementation Person
 @end
 
-struct Point
+struct TestPoint
 {
     int x;
     int y;
@@ -29,7 +29,7 @@ int main()
     friend->name = @"Ford Prefect";
     person->friend = friend;
 
-    struct Point *point = malloc(sizeof(struct Point));
+    struct TestPoint *point = malloc(sizeof(struct TestPoint));
     point->x = 5;
     point->y = 6;
     return 0;
