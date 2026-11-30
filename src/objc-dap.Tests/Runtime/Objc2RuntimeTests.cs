@@ -696,9 +696,13 @@ namespace ObjcDap.Tests.Runtime
             Assert.Empty(exceptions);
         }
 
-        [LinuxTheory]
-        [InlineData("handler")]
-        [InlineData("abort")]
+        // On Windows, an uncaught exception ends the process through the unhandled exception filter, not SIGABRT.
+        public static TheoryData<string> ThrownObjectModes => OperatingSystem.IsWindows()
+            ? new TheoryData<string>("handler")
+            : new TheoryData<string>("handler", "abort");
+
+        [Theory]
+        [MemberData(nameof(ThrownObjectModes))]
         public void ObjcRuntime_CanFindThrownObject(string mode)
         {
             Dictionary<string, ulong> addresses = new Dictionary<string, ulong>();
