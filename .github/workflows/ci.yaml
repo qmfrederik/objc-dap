@@ -221,8 +221,10 @@ jobs:
           dotnet run -- tool-version
         working-directory: src/objc-dap
       - name: Test objc-dap
+        # In a container, github.workspace is the path on the host. $GITHUB_WORKSPACE is the path in the container,
+        # which is where the upload step looks for the results.
         run: |
-          dotnet test --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx
+          dotnet test --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-html --report-xunit-trx
         working-directory: src
       - name: Upload test results
         if: ${{ !cancelled() }}
