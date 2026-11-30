@@ -15,6 +15,7 @@ os=Windows
 {% for ref in [
     "libobjc2/*",
     "libdispatch/*",
+    "gnustep/*",
     "gnustep-*/*"
 ] %}
 {{ ref }}:compiler=clang

@@ -13,6 +13,9 @@ libdispatch/*:compiler.version=22
 libobjc2/*:compiler=clang
 libobjc2/*:compiler.version=22
 
+gnustep/*:compiler=clang
+gnustep/*:compiler.version=22
+
 gnustep-*/*:compiler=clang
 gnustep-*/*:compiler.version=22
 
