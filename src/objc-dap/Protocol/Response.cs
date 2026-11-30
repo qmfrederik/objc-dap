@@ -6,6 +6,8 @@ namespace Objc.Dap.Protocol
     [JsonDerivedType(typeof(VariablesResponse), VariablesResponse.CommandName)]
     [JsonDerivedType(typeof(EvaluateResponse), EvaluateResponse.CommandName)]
     [JsonDerivedType(typeof(InitializeResponse), InitializeResponse.CommandName)]
+    [JsonDerivedType(typeof(StackTraceResponse), StackTraceResponse.CommandName)]
+    [JsonDerivedType(typeof(ExceptionInfoResponse), ExceptionInfoResponse.CommandName)]
     public class Response : ProtocolMessage
     {
         [JsonPropertyName("type")]
