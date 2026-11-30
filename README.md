@@ -58,6 +58,8 @@ All set!  You can now run and debug your Objective-C application.
 
 On Ubuntu Linux, you may find that the Debug Adapter takes about a minute to 90 seconds to start.  This appears to be because LLDP will try to download debug symbols from https://debuginfod.ubuntu.com/, which is slow or unresponsive.  If this is the case, please clear the `DEBUGINFOD_URLS` environment variable, which is set by default, and try again.
 
+On Linux, a release build of gnustep-base handles an uncaught Objective-C exception by printing it and calling `exit()`, so the debugger never stops.  To stop on uncaught exceptions, set `CRASH_ON_ABORT=YES` in the `env` of your launch configuration, which makes gnustep-base call `abort()` instead.  Alternatively, enable the "Objective-C Throw" exception breakpoint, which stops whenever an exception is thrown, whether or not it is caught.  In both cases, `objc-dap` shows the name and the reason of the exception.
+
 ## How it works
 
 `lldb-dap` does not understand the non-fragile (GNUstep) Objective-C ABI.  The Objective-C Debug Adapter acts as a proxy for `lldb-dap`, and intercepts specific requests, such as variable requests.  It inspects the debuggee (your application)'s memory to provide more detail about Objective-C objects.

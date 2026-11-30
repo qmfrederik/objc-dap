@@ -31,12 +31,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      # Runs only the tests marked with [MacOSConformance]: they document how the native lldb-dap behaves.
+      # Runs only the tests marked with [Conformance]: on macOS they document how the native lldb-dap behaves.
       - name: Test native lldb-dap conformance
         run: |
           export LLDB_DAP_PATH="$(xcrun --find lldb-dap)"
           echo "Using ${LLDB_DAP_PATH}"
-          dotnet test objc-dap.Tests/objc-dap.Tests.csproj -p:PlatformTarget=arm64 --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx --filter-trait "Category=MacOSConformance"
+          dotnet test objc-dap.Tests/objc-dap.Tests.csproj -p:PlatformTarget=arm64 --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx --filter-trait "Category=Conformance"
         working-directory: src
       - name: Upload conformance test results
         if: ${{ !cancelled() }}

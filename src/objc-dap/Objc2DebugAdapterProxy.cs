@@ -12,7 +12,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Objc.Dap
 {
-    public class Objc2DebugAdapterProxy : DebugAdapterProxy
+    public partial class Objc2DebugAdapterProxy : DebugAdapterProxy
     {
         // Requests after which the debuggee runs or goes away, ending the lifetime of variable references.
         private static readonly HashSet<string> ReferenceInvalidatingCommands = new HashSet<string>(StringComparer.Ordinal)
@@ -34,6 +34,8 @@ namespace Objc.Dap
 
         private readonly Objc2Runtime runtime;
 
+        private readonly ILogger logger;
+
         private readonly VariableReferenceStore references;
 
         // The sequence numbers of the evaluate requests whose results are shown as variables. Requests and responses
@@ -52,10 +54,17 @@ namespace Objc.Dap
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.references = references ?? throw new ArgumentNullException(nameof(references));
+            this.logger = logger;
         }
 
         protected override void ProxyMessage(ReadOnlySpan<byte> messageWithHeader, ReadOnlySpan<byte> messageBytes, ProtocolMessage message, AsyncQueue<Message?> target)
         {
+            // The answer to a question the proxy asked lldb-dap itself.
+            if (message is Response answer && this.TryCompletePendingResponse(answer))
+            {
+                return;
+            }
+
             if (message is Request request)
             {
                 switch (request)
@@ -70,10 +79,14 @@ namespace Objc.Dap
                         this.TrackEvaluateRequest(evaluateRequest);
                         break;
 
+                    case ExceptionInfoRequest exceptionInfoRequest:
+                        this.TrackExceptionInfoRequest(exceptionInfoRequest);
+                        break;
+
                     default:
                         if (ReferenceInvalidatingCommands.Contains(request.Command))
                         {
-                            this.InvalidateReferences();
+                            this.InvalidateStopState();
                         }
 
                         break;
@@ -84,9 +97,21 @@ namespace Objc.Dap
             else if (message is ProcessEvent)
             {
                 var processEvent = (ProcessEvent)message;
-                this.InvalidateReferences();
+                this.InvalidateStopState();
                 this.runtime.Open(processEvent.Body.SystemProcessId!.Value);
                 base.ProxyMessage(messageWithHeader, messageBytes, message, target);
+            }
+            else if (message is StoppedEvent stoppedEvent && IsPossibleExceptionStop(stoppedEvent))
+            {
+                this.ResolveExceptionStop(stoppedEvent, messageWithHeader.ToArray(), target);
+            }
+            else if (message is StackTraceResponse stackTraceResponse && MarkExceptionMachinery(stackTraceResponse))
+            {
+                target.Enqueue(this.CreateMessage(stackTraceResponse, DebugAdapterSerializerContext.Default.Response));
+            }
+            else if (message is ExceptionInfoResponse exceptionInfoResponse && this.TryDescribeException(exceptionInfoResponse))
+            {
+                target.Enqueue(this.CreateMessage(exceptionInfoResponse, DebugAdapterSerializerContext.Default.Response));
             }
             else if (message is EvaluateResponse evaluateResponse)
             {
@@ -138,7 +163,12 @@ namespace Objc.Dap
             }
         }
 
-        private void InvalidateReferences() => this.references.Clear();
+        // Everything which was learned while the debuggee was stopped is stale once it runs.
+        private void InvalidateStopState()
+        {
+            this.references.Clear();
+            this.exceptionStops.Clear();
+        }
 
         // Describes a value reported by lldb-dap, given its type and its value, which is an address.
         // Returns false if the value is not a pointer to something that can be read.

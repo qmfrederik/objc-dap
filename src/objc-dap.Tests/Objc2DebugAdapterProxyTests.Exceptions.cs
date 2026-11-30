@@ -1,13 +1,14 @@
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
-using Newtonsoft.Json;
 using Objc.Dap;
-using System.Text.RegularExpressions;
 
 namespace ObjcDap.Tests
 {
-    // How Objective-C exceptions are reported. This is what the native lldb-dap of macOS (Apple's LLDB) does, which is
-    // the behavior to match for GNUstep. These are conformance tests: they only run on macOS, against the native
-    // lldb-dap without objc-dap in between, and are opt-in with --filter-trait "Category=MacOSConformance".
+    // How Objective-C exceptions are reported.
+    //
+    // These are conformance tests, which run on every platform. On Windows and Linux they run through objc-dap, and on
+    // macOS against the native lldb-dap (Apple's LLDB), without objc-dap in between. All of them share
+    // AssertExceptionIsDiagnosable: the part of the behavior which lets the user diagnose what happened, and which the
+    // DAP specification asks for. objc-dap may report more than lldb-dap, but never less, and its tests also assert that.
     //
     // Not asserted, because they change from run to run or with the layout of the source file: addresses, thread IDs and
     // line numbers.
@@ -15,97 +16,124 @@ namespace ObjcDap.Tests
     {
         private const string ThrowsExceptionSource = "SimpleTarget_ThrowsException.m";
 
-        // lldb prints the exception object it found, with the reason of the exception but not its name.
-        private static readonly Regex ExceptionMessage = new Regex(@"^\(NSException \*\) exception = 0x[0-9a-f]+ ""Something went wrong""\n$");
-
-        [MacOSFact]
-        [MacOSConformance]
-        public async Task SimpleTarget_UncaughtException_StopsAtSigabrt()
+        [Fact]
+        [Conformance]
+        public async Task SimpleTarget_ThrowsException_UnhandledExceptionIsDescribed()
         {
-            using (var client = new DapClient<DebugAdapterProxy>(outputHelper, useNativeLldbDap: true))
+            // Nothing catches the exception, and no exception breakpoint is set: lldb stops because the exception
+            // was raised (Windows) or the program aborted (Linux, macOS). The target links GNUstep on every platform,
+            // whose uncaught exception handler only aborts, instead of calling exit(), with CRASH_ON_ABORT.
+            await RunExceptionScenarioAsync(
+                programArgs: null,
+                exceptionFilters: [],
+                environment: ["CRASH_ON_ABORT=YES"],
+                lldbDapAddsStackTrace: true);
+        }
+
+        [Fact]
+        [Conformance]
+        public async Task SimpleTarget_ThrowsException_ThrownExceptionIsDescribed()
+        {
+            // The program catches the exception, so it only stops because of the Objective-C Throw breakpoint. lldb-dap
+            // does not add the stack of the throw to this stop.
+            await RunExceptionScenarioAsync(
+                programArgs: ["caught"],
+                exceptionFilters: ["objc_throw"],
+                environment: null,
+                lldbDapAddsStackTrace: false);
+        }
+
+        private async Task RunExceptionScenarioAsync(IReadOnlyList<string>? programArgs, IReadOnlyList<string> exceptionFilters, IReadOnlyList<string>? environment, bool lldbDapAddsStackTrace)
+        {
+            if (OperatingSystem.IsMacOS())
             {
-                var task = client.RunAsync(TestContext.Current.CancellationToken);
-
-                // Nothing catches the exception, and no exception breakpoint is set: Foundation prints the exception
-                // and the process aborts.
-                var stopped = await client.LaunchProgramAndRunToExceptionAsync(
-                    program: "SimpleTarget_ThrowsException",
-                    programArgs: null,
-                    exceptionFilters: [],
-                    cancellationToken: TestContext.Current.CancellationToken);
-
-                var exceptionInfo = GetExceptionInfo(client, stopped);
-
-                // The stop is reported as an exception, not as a signal, and says nothing about the exception.
-                Assert.Equal(StoppedEvent.ReasonValue.Exception, stopped.Reason);
-                Assert.Equal("signal SIGABRT", stopped.Description);
-                Assert.Null(stopped.Text);
-                Assert.True(stopped.AllThreadsStopped);
-
-                Assert.Equal("signal", exceptionInfo.ExceptionId);
-                Assert.Equal("signal SIGABRT", exceptionInfo.Description);
-                Assert.Equal(ExceptionBreakMode.Always, exceptionInfo.BreakMode);
-
-                // Unlike for the Objective-C Throw breakpoint, lldb does find the NSException: it adds the throw-time
-                // stack, as text. The name of the exception is not part of it.
-                Assert.Matches(ExceptionMessage, exceptionInfo.Details.Message);
-                Assert.Null(exceptionInfo.Details.TypeName);
-                Assert.NotNull(exceptionInfo.Details.StackTrace);
-                Assert.Contains("libobjc.A.dylib`objc_exception_throw", exceptionInfo.Details.StackTrace);
-                Assert.Matches($@"SimpleTarget_ThrowsException`ThrowException at {Regex.Escape(ThrowsExceptionSource)}:\d+:\d+", exceptionInfo.Details.StackTrace);
-                Assert.Matches($@"SimpleTarget_ThrowsException`main\(.*\) at {Regex.Escape(ThrowsExceptionSource)}:\d+:\d+", exceptionInfo.Details.StackTrace);
-                Assert.DoesNotContain("MyException", exceptionInfo.Details.StackTrace);
-
-                client.Host.SendRequestSync(new DisconnectRequest());
-
-                await task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                using (var client = new DapClient<DebugAdapterProxy>(outputHelper, useNativeLldbDap: true))
+                {
+                    await RunExceptionScenarioAsync(client, programArgs, exceptionFilters, environment, expectStackTrace: lldbDapAddsStackTrace, isObjcDap: false);
+                }
+            }
+            else
+            {
+                using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+                {
+                    await RunExceptionScenarioAsync(client, programArgs, exceptionFilters, environment, expectStackTrace: true, isObjcDap: true);
+                }
             }
         }
 
-        [MacOSFact]
-        [MacOSConformance]
-        public async Task SimpleTarget_ObjcThrowBreakpoint_StopsAtObjcExceptionThrow()
+        private static async Task RunExceptionScenarioAsync<T>(DapClient<T> client, IReadOnlyList<string>? programArgs, IReadOnlyList<string> exceptionFilters, IReadOnlyList<string>? environment, bool expectStackTrace, bool isObjcDap)
+            where T : DebugAdapterProxy
         {
-            using (var client = new DapClient<DebugAdapterProxy>(outputHelper, useNativeLldbDap: true))
+            var task = client.RunAsync(TestContext.Current.CancellationToken);
+
+            var stopped = await client.LaunchProgramAndRunToExceptionAsync(
+                program: "SimpleTarget_ThrowsException",
+                programArgs: programArgs,
+                exceptionFilters: exceptionFilters,
+                environment: environment,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            var exceptionInfo = AssertExceptionIsDiagnosable(client, stopped, expectStackTrace);
+
+            if (isObjcDap)
             {
-                var task = client.RunAsync(TestContext.Current.CancellationToken);
-
-                // The program catches the exception, so it only stops because of the Objective-C Throw breakpoint.
-                var stopped = await client.LaunchProgramAndRunToExceptionAsync(
-                    program: "SimpleTarget_ThrowsException",
-                    programArgs: ["caught"],
-                    exceptionFilters: ["objc_throw"],
-                    cancellationToken: TestContext.Current.CancellationToken);
-
-                var exceptionInfo = GetExceptionInfo(client, stopped);
-
-                Assert.Equal(StoppedEvent.ReasonValue.Exception, stopped.Reason);
-                Assert.Equal("Objective-C Throw", stopped.Description);
-                Assert.Null(stopped.Text);
-                Assert.True(stopped.AllThreadsStopped);
-
-                // The exception ID is the filter, not the name of the exception.
-                Assert.Equal("objc_throw", exceptionInfo.ExceptionId);
-                Assert.Equal("Objective-C Throw", exceptionInfo.Description);
-                Assert.Equal(ExceptionBreakMode.Always, exceptionInfo.BreakMode);
-
-                // lldb finds the NSException, but there is no stack trace and no type name.
-                Assert.Matches(ExceptionMessage, exceptionInfo.Details.Message);
-                Assert.Null(exceptionInfo.Details.TypeName);
-                Assert.Null(exceptionInfo.Details.StackTrace);
-                Assert.DoesNotContain("MyException", JsonConvert.SerializeObject(exceptionInfo));
-
-                client.Host.SendRequestSync(new DisconnectRequest());
-
-                await task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                AssertIsMyException(client, stopped, exceptionInfo);
             }
+
+            client.Host.SendRequestSync(new DisconnectRequest());
+
+            await task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         }
 
-        private static ExceptionInfoResponse GetExceptionInfo(DapClient<DebugAdapterProxy> client, StoppedEvent stopped)
+        // What the user needs to diagnose the exception, whichever debug adapter reports it. The exception name is not
+        // part of it: lldb-dap does not report it.
+        private static ExceptionInfoResponse AssertExceptionIsDiagnosable<T>(DapClient<T> client, StoppedEvent stopped, bool expectStackTrace)
+            where T : DebugAdapterProxy
         {
+            Assert.Equal(StoppedEvent.ReasonValue.Exception, stopped.Reason);
+            Assert.True(stopped.AllThreadsStopped);
             Assert.NotNull(stopped.ThreadId);
 
-            return client.Host.SendRequestSync(new ExceptionInfoRequest() { ThreadId = stopped.ThreadId!.Value });
+            var exceptionInfo = client.Host.SendRequestSync(new ExceptionInfoRequest() { ThreadId = stopped.ThreadId!.Value });
+
+            Assert.False(string.IsNullOrEmpty(exceptionInfo.ExceptionId));
+            Assert.Equal(ExceptionBreakMode.Always, exceptionInfo.BreakMode);
+
+            // The reason of the exception. lldb-dap wraps it in the output of the expression which found the exception.
+            Assert.Contains("Something went wrong", exceptionInfo.Details.Message);
+
+            if (expectStackTrace)
+            {
+                // The stack where the exception was thrown, which has the function and the source of the program.
+                Assert.Contains("ThrowException", exceptionInfo.Details.StackTrace);
+                Assert.Contains(ThrowsExceptionSource, exceptionInfo.Details.StackTrace);
+            }
+
+            return exceptionInfo;
+        }
+
+        // What objc-dap adds to lldb-dap: it names the exception, and keeps the frames of the runtime out of the way.
+        private static void AssertIsMyException<T>(DapClient<T> client, StoppedEvent stopped, ExceptionInfoResponse exceptionInfo)
+            where T : DebugAdapterProxy
+        {
+            Assert.Equal("MyException: Something went wrong", stopped.Text);
+            Assert.Contains("MyException", stopped.Description);
+
+            Assert.Equal("MyException", exceptionInfo.ExceptionId);
+            Assert.Equal("Something went wrong", exceptionInfo.Description);
+            Assert.Equal("Something went wrong", exceptionInfo.Details.Message);
+            Assert.Equal("NSException", exceptionInfo.Details.TypeName);
+            Assert.DoesNotContain("objc_exception_throw", exceptionInfo.Details.StackTrace);
+
+            // The frames of the runtime which raise the exception are not where the user wants to look.
+            var frames = client.Host.SendRequestSync(new StackTraceRequest() { ThreadId = stopped.ThreadId!.Value }).StackFrames;
+            var throwFrame = Assert.Single(frames, f => f.Name.EndsWith("objc_exception_throw"));
+            Assert.Equal(StackFrame.PresentationHintValue.Subtle, throwFrame.PresentationHint);
+            Assert.Equal(Source.PresentationHintValue.Deemphasize, throwFrame.Source?.PresentationHint);
+
+            var userFrame = Assert.Single(frames, f => f.Name == "ThrowException");
+            Assert.NotEqual(StackFrame.PresentationHintValue.Subtle, userFrame.PresentationHint);
+            Assert.True(frames.ToList().IndexOf(throwFrame) < frames.ToList().IndexOf(userFrame));
         }
     }
 }
