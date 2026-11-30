@@ -629,7 +629,7 @@ namespace ObjcDap.Tests
 
                 // Not a chain of member accesses, so left to lldb as well.
                 var dereferenced = Evaluate("*point");
-                Assert.Equal("Point", dereferenced.Type);
+                Assert.Equal("TestPoint", dereferenced.Type);
 
                 client.Host.SendRequestSync(new DisconnectRequest());
 
