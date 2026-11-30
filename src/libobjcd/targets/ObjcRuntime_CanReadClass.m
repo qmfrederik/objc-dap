@@ -1,4 +1,5 @@
 #include <Foundation/Foundation.h>
+#include <objc/runtime.h>
 #include "common.h"
 
 int main()

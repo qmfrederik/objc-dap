@@ -7,6 +7,28 @@ on:
   pull_request:
 
 jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Conan
+        run: |
+          python3 -m venv .python3/
+          .python3/bin/pip install conan==2.33.0
+          .python3/bin/conan config install ../../conan-config
+          .python3/bin/conan profile detect
+        working-directory: src/libobjcd
+      - name: Install libobjcd dependencies
+        run: .python3/bin/conan install . -pr:a=default -of=conan --build=gnustep/*
+        working-directory: src/libobjcd
+      - name: Configure and build targets
+        run: |
+          cmake --preset release
+          cmake --build build
+        working-directory: src/libobjcd
+
   windows:
     runs-on: ${{ matrix. image }}
     strategy:
