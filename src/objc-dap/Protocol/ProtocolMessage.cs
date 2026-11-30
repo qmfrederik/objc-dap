@@ -16,6 +16,12 @@ namespace Objc.Dap.Protocol
         [JsonPropertyName("seq")]
         public int Sequence { get; set; }
 
+        /// <summary>
+        /// Gets or sets the message type.
+        /// </summary>
+        /// <remarks>
+        /// Values: <c>request</c>, <c>response</c>, <c>event</c>, etc.
+        /// </remarks>
         [JsonPropertyName("type")]
         public virtual ProtocolMessageType Type { get; set; }
     }

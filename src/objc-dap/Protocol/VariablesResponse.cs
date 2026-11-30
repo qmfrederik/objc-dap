@@ -6,6 +6,9 @@ namespace Objc.Dap.Protocol
     {
         public const string CommandName = "variables";
 
+        /// <summary>
+        /// Gets or sets the request result if success is true, and the error details if success is false.
+        /// </summary>
         [JsonPropertyName("body")]
         public required VariablesResponseBody Body { get; set; }
     }

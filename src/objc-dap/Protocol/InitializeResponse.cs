@@ -10,6 +10,12 @@ namespace Objc.Dap.Protocol
     {
         public const string CommandName = "initialize";
 
+        /// <summary>
+        /// Gets or sets the error details, as the response is only used for a request which failed.
+        /// </summary>
+        /// <remarks>
+        /// A successful response contains the capabilities of the debug adapter instead.
+        /// </remarks>
         [JsonPropertyName("body")]
         public required ErrorResponseBody Body { get; set; }
     }

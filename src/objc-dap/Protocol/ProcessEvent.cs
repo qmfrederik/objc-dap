@@ -6,6 +6,9 @@ namespace Objc.Dap.Protocol
     {
         public const string EventName = "process";
 
+        /// <summary>
+        /// Gets or sets the event-specific information.
+        /// </summary>
         [JsonPropertyName("body")]
         public required ProcessEventBody Body { get; set; }
     }

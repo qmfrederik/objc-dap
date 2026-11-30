@@ -23,6 +23,8 @@ namespace Objc.Dap.Protocol
             {
                 VariablesRequest.CommandName => typeof(VariablesRequest),
                 EvaluateRequest.CommandName => typeof(EvaluateRequest),
+                StackTraceRequest.CommandName => typeof(StackTraceRequest),
+                ExceptionInfoRequest.CommandName => typeof(ExceptionInfoRequest),
                 _ => null,
             };
 

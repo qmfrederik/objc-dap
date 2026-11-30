@@ -8,6 +8,9 @@ namespace Objc.Dap.Protocol
         [JsonPropertyName("type")]
         public override ProtocolMessageType Type => ProtocolMessageType.Request;
 
+        /// <summary>
+        /// Gets or sets the command to execute.
+        /// </summary>
         [JsonPropertyName("command")]
         public string Command { get; set; } = string.Empty;
     }
