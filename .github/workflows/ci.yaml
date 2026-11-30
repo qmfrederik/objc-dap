@@ -57,7 +57,7 @@ jobs:
           conan profile list
       - name: Install libobjcd Dependencies
         run: |
-          conan install . -pr:a=windows-clang-vs2022 -of=conan --build=gnustep/*
+          conan install . -pr:a=windows-clang-vs2022 -of=conan
         working-directory: src/libobjcd
       - name: Configure libobjcd
         run: |
@@ -179,7 +179,7 @@ jobs:
         working-directory: src/libobjcd/
       - name: Install libobjcd Dependencies
         run: |
-          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan --build=gnustep/*
+          .python3/bin/conan install . -pr:a=linux-clang-nodist -of=conan
         working-directory: src/libobjcd
       - name: Configure targets
         run: |
