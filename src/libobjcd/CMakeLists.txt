@@ -13,6 +13,5 @@ if(UNIX)
   add_link_options("LINKER:--disable-new-dtags")
 endif()
 
-find_package(libobjc2)
-find_package(gnustep-base)
+find_package(gnustep REQUIRED)
 add_subdirectory(targets)
