@@ -17,7 +17,7 @@ namespace Objc.Dap
         // Relays the Initialize request of the client to lldb-dap, and the response back to the client. If lldb-dap
         // is not responding, e.g. because it exited when a DLL could not be found, the client gets an error
         // response which explains why. Returns whether the proxy loop can start.
-        private async Task<bool> HandshakeAsync(IProcess process, DebugAdapterReader clientReader, DebugAdapterReader lldbReader, Task<int?> exitLogged, CancellationToken cancellationToken)
+        private async Task<bool> HandshakeAsync(IProcess process, FileInfo lldbDapPath, DebugAdapterReader clientReader, DebugAdapterReader lldbReader, Task<int?> exitLogged, CancellationToken cancellationToken)
         {
             using var initializeMessage = await clientReader.ReadAsync(cancellationToken);
 
@@ -52,7 +52,7 @@ namespace Objc.Dap
                 {
                 }
 
-                var message = DescribeExit(this.lldbDapOptions.LldbDapPath.FullName, exitCode, this.lldbDapOptions.Python3RuntimePath, this.lldbDapOptions.Python3RuntimeName);
+                var message = DescribeExit(lldbDapPath.FullName, exitCode, this.lldbDapOptions.Python3RuntimePath, this.lldbDapOptions.Python3RuntimeName);
                 this.logger.LogError("Failed to read the Initialize response from lldb-dap. {Message}", message);
 
                 var initializeRequest = JsonSerializer.Deserialize(initializeMessage.PayloadBytes.Span, DebugAdapterSerializerContext.Default.Request)!;
