@@ -12,10 +12,13 @@ namespace ObjcDap.Tests
             this.outputHelper = outputHelper ?? throw new ArgumentNullException(nameof(outputHelper));
         }
 
+        private DapClient<Objc2DebugAdapterProxy> CreateClient() =>
+            new DapClient<Objc2DebugAdapterProxy>(this.outputHelper, useNativeLldbDap: OperatingSystem.IsMacOS());
+
         [Fact]
         public async Task SimpleTarget_CanReadVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -53,7 +56,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandDictionary()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -98,7 +101,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandInstanceVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -139,7 +142,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanEvaluateObjectWithInstanceVariables()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -180,7 +183,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandConstantString()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -227,7 +230,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandArray()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -292,7 +295,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanExpandSet()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -349,7 +352,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadData()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -405,7 +408,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadClass()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -438,7 +441,7 @@ namespace ObjcDap.Tests
         [Fact]
         public async Task SimpleTarget_CanReadEmptyCollections()
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -474,7 +477,7 @@ namespace ObjcDap.Tests
         [InlineData("FFFFFFFFFFFFFFFF")]
         public async Task SimpleTarget_CanReadUninitializedVariables(string poison)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -518,7 +521,7 @@ namespace ObjcDap.Tests
         [InlineData("watch")]
         public async Task SimpleTarget_CanEvaluateObjects(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -554,7 +557,7 @@ namespace ObjcDap.Tests
         [InlineData("clipboard")]
         public async Task SimpleTarget_LeavesOtherEvaluateContextsAlone(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
@@ -580,7 +583,7 @@ namespace ObjcDap.Tests
         [InlineData("watch")]
         public async Task SimpleTarget_CanEvaluateNestedInstanceVariables(string context)
         {
-            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            using (var client = this.CreateClient())
             {
                 var task = client.RunAsync(TestContext.Current.CancellationToken);
                 var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(

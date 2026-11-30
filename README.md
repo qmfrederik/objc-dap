@@ -61,3 +61,7 @@ On Ubuntu Linux, you may find that the Debug Adapter takes about a minute to 90 
 ## How it works
 
 `lldb-dap` does not understand the non-fragile (GNUstep) Objective-C ABI.  The Objective-C Debug Adapter acts as a proxy for `lldb-dap`, and intercepts specific requests, such as variable requests.  It inspects the debuggee (your application)'s memory to provide more detail about Objective-C objects.
+
+## Native LLDB comparison on macOS
+
+The macOS CI job builds the native test targets against Apple's Foundation using the `gnustep` Conan package. It runs `Objc2DebugAdapterProxyTests` directly against Xcode's `lldb-dap`, without objc-dap. The assertions describe objc-dap's GNUstep output, so differences in Apple LLDB's values and types appear as test failures; the DAP messages are included in the test results artifact. This comparison does not imply that objc-dap supports macOS.

@@ -16,18 +16,46 @@ namespace ObjcDap.Tests
     {
         private readonly ITestOutputHelper outputHelper;
         private readonly MonitoringStream clientStream;
-        private readonly Stream serverStream;
-        private readonly MonitoringStream errorStream;
+        private readonly MonitoringStream clientOutputStream;
+        private readonly Stream? serverStream;
+        private readonly MonitoringStream? errorStream;
         private readonly DebugProtocolHost host;
-        private readonly ServiceProvider provider;
+        private readonly ServiceProvider? provider;
+        private readonly Process? nativeProcess;
 
-        public DapClient(ITestOutputHelper testOutputHelper)
+        public DapClient(ITestOutputHelper testOutputHelper, bool useNativeLldbDap = false)
         {
             this.outputHelper = testOutputHelper;
 
-            (var rawClientStream, this.serverStream) = FullDuplexStream.CreatePair();
-            this.clientStream = new MonitoringStream(rawClientStream);
-            this.errorStream = new MonitoringStream(Stream.Null);
+            if (useNativeLldbDap)
+            {
+                var path = Environment.GetEnvironmentVariable("LLDB_DAP_PATH")
+                    ?? throw new InvalidOperationException("Set LLDB_DAP_PATH to the native lldb-dap executable.");
+                this.nativeProcess = Process.Start(new ProcessStartInfo(path)
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                }) ?? throw new InvalidOperationException($"Could not start {path}.");
+                this.nativeProcess.ErrorDataReceived += (_, e) =>
+                {
+                    if (e.Data is not null)
+                    {
+                        this.outputHelper.WriteLine("[DAP Error] " + e.Data);
+                    }
+                };
+                this.nativeProcess.BeginErrorReadLine();
+                this.clientStream = new MonitoringStream(this.nativeProcess.StandardOutput.BaseStream);
+                this.clientOutputStream = new MonitoringStream(this.nativeProcess.StandardInput.BaseStream);
+            }
+            else
+            {
+                (var rawClientStream, this.serverStream) = FullDuplexStream.CreatePair();
+                this.clientStream = new MonitoringStream(rawClientStream);
+                this.clientOutputStream = this.clientStream;
+                this.errorStream = new MonitoringStream(Stream.Null);
+            }
 
             this.clientStream.DidReadAny += (sender, e) =>
             {
@@ -35,19 +63,24 @@ namespace ObjcDap.Tests
                 this.outputHelper.WriteLine("[DAP Input] " + Encoding.UTF8.GetString(e));
             };
 
-            this.clientStream.DidWriteAny += (sender, e) =>
+            this.clientOutputStream.DidWriteAny += (sender, e) =>
             {
                 Debug.WriteLine("[DAP Output] " + Encoding.UTF8.GetString(e));
                 this.outputHelper.WriteLine("[DAP Output] " + Encoding.UTF8.GetString(e));
             };
 
-            this.errorStream.DidWriteAny += (sender, e) =>
+            this.host = new DebugProtocolHost(this.clientOutputStream, this.clientStream, registerStandardHandlers: false);
+
+            if (this.nativeProcess is not null)
+            {
+                return;
+            }
+
+            this.errorStream!.DidWriteAny += (sender, e) =>
             {
                 Debug.WriteLine("[DAP Error] " + Encoding.UTF8.GetString(e));
                 this.outputHelper.WriteLine("[DAP Error] " + Encoding.UTF8.GetString(e));
             };
-
-            this.host = new DebugProtocolHost(this.clientStream, this.clientStream, registerStandardHandlers: false);
 
             var services = new ServiceCollection();
             services.AddLogging(s => s.AddXUnit(this.outputHelper));
@@ -67,8 +100,8 @@ namespace ObjcDap.Tests
             services.AddSingleton<PythonLocator>();
             services.AddSingleton(new DebugAdapterOptions()
             {
-                Input = this.serverStream,
-                Output = this.serverStream,
+                Input = this.serverStream!,
+                Output = this.serverStream!,
                 Error = this.errorStream,
             });
 
@@ -77,13 +110,19 @@ namespace ObjcDap.Tests
             this.Proxy = this.provider.GetRequiredService<DebugAdapterProxy>();
         }
 
-        public DebugAdapterProxy Proxy { get; private set; }
+        public DebugAdapterProxy? Proxy { get; private set; }
         public DebugProtocolHost Host => this.host;
 
         public Task RunAsync(CancellationToken cancellationToken)
         {
+            if (this.nativeProcess is not null)
+            {
+                this.host.Run();
+                return this.WaitForNativeLldbAsync(cancellationToken);
+            }
+
             var task =
-                this.Proxy.RunAsync(cancellationToken)
+                this.Proxy!.RunAsync(cancellationToken)
                 .ContinueWith(_ =>
                 {
                     this.clientStream.Dispose();
@@ -93,6 +132,22 @@ namespace ObjcDap.Tests
             host.Run();
 
             return task;
+        }
+
+        private async Task WaitForNativeLldbAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await this.nativeProcess!.WaitForExitAsync(cancellationToken);
+                if (this.nativeProcess.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"Native lldb-dap exited with code {this.nativeProcess.ExitCode}.");
+                }
+            }
+            finally
+            {
+                this.host.Stop();
+            }
         }
 
         public Task<TEvent> WaitForEventAsync<TEvent>()
@@ -138,7 +193,7 @@ namespace ObjcDap.Tests
                         // personality() syscall, which is blocked in the default Docker seccomp profile.
                         DisableAslr = false,
                         // Prevents lldb from blocking on debuginfod lookups when the server is unreachable.
-                        InitCommands = new[] { "settings clear plugin.symbol-locator.debuginfod.server-urls" },
+                        InitCommands = OperatingSystem.IsLinux() ? new[] { "settings clear plugin.symbol-locator.debuginfod.server-urls" } : null,
                     }
                 },
                 (a) => { },
@@ -192,10 +247,20 @@ namespace ObjcDap.Tests
 
         public void Dispose()
         {
-            this.errorStream.Dispose();
-            this.serverStream.Dispose();
+            if (this.nativeProcess is not null && !this.nativeProcess.HasExited)
+            {
+                this.nativeProcess.Kill(entireProcessTree: true);
+            }
+
+            this.errorStream?.Dispose();
+            this.serverStream?.Dispose();
             this.clientStream.Dispose();
-            this.provider.Dispose();
+            if (this.clientOutputStream != this.clientStream)
+            {
+                this.clientOutputStream.Dispose();
+            }
+            this.provider?.Dispose();
+            this.nativeProcess?.Dispose();
         }
     }
 }
