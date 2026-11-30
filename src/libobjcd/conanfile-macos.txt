@@ -1,0 +1,7 @@
+[requires]
+gnustep/[>=0.1]
+
+[generators]
+CMakeDeps
+CMakeToolchain
+VirtualBuildEnv
