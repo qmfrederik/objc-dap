@@ -112,7 +112,7 @@ namespace ObjcDap.Tests
             var (client, proxy) = CreateProxy(launcher.Object);
 
             var run = proxy.RunAsync(TestContext.Current.CancellationToken);
-            client.Dispose();
+            await client.DisposeAsync();
 
             await run.WaitAsync(Timeout, TestContext.Current.CancellationToken);
         }
