@@ -209,5 +209,18 @@ namespace Objc.Dap.Runtime
             SmallObjectType.Date => "NSDate",
             _ => null,
         };
+
+        // objc_class.info (libobjc2 class.h, see Objc2Runtime.InstanceVariables.cs for the layout) is a `long`-sized
+        // bitfield which precedes instance_size, and has this flag set in metaclasses (objc_class_flag_meta).
+        private const int ClassFlagMeta = 1 << 0;
+
+        private bool IsMetaClass(nuint @class)
+        {
+            Span<byte> buffer = stackalloc byte[sizeof(long)];
+            var info = buffer.Slice(0, LongSize);
+            this.processMemoryReader.ReadExactly(@class + (nuint)(ClassInstanceSizeOffset - LongSize), info);
+
+            return (info[0] & ClassFlagMeta) != 0;
+        }
     }
 }

@@ -658,6 +658,92 @@ namespace ObjcDap.Tests.Runtime
         }
 
         [Fact]
+        public void ObjcRuntime_CanReadException()
+        {
+            Dictionary<string, (string? Name, string? Reason)?> exceptions = new Dictionary<string, (string? Name, string? Reason)?>()
+            {
+                { "exception", ("MyException", "Something went wrong") },
+                { "noReason", ("NoReasonException", null) },
+                { "notAnException", null },
+                // A pointer to the class shares its name with its metaclass, which is what it looks like it is an instance of.
+                { "exceptionClass", null },
+            };
+
+            foreach ((var runtime, var name, var address) in this.ReadLines(nameof(ObjcRuntime_CanReadException)))
+            {
+                var objcValue = runtime.ReadObject((nuint)address);
+                var info = runtime.TryReadException(objcValue);
+                var expected = exceptions[name];
+
+                Assert.Equal(expected != null, runtime.IsException(objcValue));
+
+                if (expected == null)
+                {
+                    Assert.Null(info);
+                }
+                else
+                {
+                    Assert.NotNull(info);
+                    Assert.Equal("NSException", info.ClassName);
+                    Assert.Equal(expected.Value.Name, info.Name);
+                    Assert.Equal(expected.Value.Reason, info.Reason);
+                }
+
+                exceptions.Remove(name);
+            }
+
+            // All expected values have been processed.
+            Assert.Empty(exceptions);
+        }
+
+        // On Windows, an uncaught exception ends the process through the unhandled exception filter, not SIGABRT.
+        public static TheoryData<string> ThrownObjectModes => OperatingSystem.IsWindows()
+            ? new TheoryData<string>("handler")
+            : new TheoryData<string>("handler", "abort");
+
+        [Theory]
+        [MemberData(nameof(ThrownObjectModes))]
+        public void ObjcRuntime_CanFindThrownObject(string mode)
+        {
+            Dictionary<string, ulong> addresses = new Dictionary<string, ulong>();
+            var found = false;
+
+            foreach ((var runtime, var name, var address) in this.ReadLines(nameof(ObjcRuntime_CanFindThrownObject), mode))
+            {
+                addresses.Add(name, address);
+
+                // The runtime can only read the process while the line it was created for is being processed.
+                if (name != "throwFrame")
+                {
+                    continue;
+                }
+
+                Assert.True(runtime.TryFindThrownObject((nuint)addresses["innermost"], (nuint)addresses["throwFrame"], out var thrown));
+                Assert.Equal(addresses["exception"], (ulong)thrown.Address);
+                Assert.Equal("MyException", runtime.TryReadException(thrown)?.Name);
+
+                // Nothing was thrown in the part of the stack which doesn't belong to the throw.
+                Assert.False(runtime.TryFindThrownObject((nuint)addresses["throwFrame"], (nuint)addresses["throwFrame"] + 0x1000, out _));
+                found = true;
+            }
+
+            Assert.True(found);
+        }
+
+        [Fact]
+        public void ObjcRuntime_NullAndSmallObjects_AreNotExceptions()
+        {
+            var runtime = new Objc2Runtime(
+                Mock.Of<ProcessMemoryReader>(),
+                NullLogger<Objc2Runtime>.Instance);
+
+            Assert.False(runtime.IsException(Objc2Object.Null));
+            Assert.False(runtime.IsException(new Objc2Object() { Address = 0x3 }));
+            Assert.Null(runtime.TryReadException(Objc2Object.Null));
+            Assert.False(runtime.TryFindThrownObject(0, 0x1000, out _));
+        }
+
+        [Fact]
         public void ObjcRuntime_NullAndSmallObjects_HaveNoInstanceVariables()
         {
             var runtime = new Objc2Runtime(
@@ -669,7 +755,7 @@ namespace ObjcDap.Tests.Runtime
             Assert.Throws<ArgumentNullException>(() => runtime.GetInstanceVariables(null!));
         }
 
-        private IEnumerable<(Objc2Runtime runtime, string variableName, ulong adddress)> ReadLines(string testName)
+        private IEnumerable<(Objc2Runtime runtime, string variableName, ulong adddress)> ReadLines(string testName, params string[] arguments)
         {
             var psi = new ProcessStartInfo()
             {
@@ -678,6 +764,11 @@ namespace ObjcDap.Tests.Runtime
                 RedirectStandardOutput = true,
                 CreateNoWindow = true,
             };
+
+            foreach (var argument in arguments)
+            {
+                psi.ArgumentList.Add(argument);
+            }
 
             var process = Process.Start(psi);
             Assert.NotNull(process);
