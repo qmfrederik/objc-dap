@@ -7,6 +7,7 @@ using Objc.Dap;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipelines;
+using System.Text.Json;
 
 namespace ObjcDap.Tests
 {
@@ -170,11 +171,40 @@ namespace ObjcDap.Tests
             Assert.Contains(logger.Collector.GetSnapshot(), e => e.Message.Contains("lldb-dap exited with exit code"));
         }
 
+        [Fact]
+        public async Task MessageWhichCannotBeProcessed_IsLogged()
+        {
+            var process = new FakeProcess();
+            var launcher = new Mock<IProcessLauncher>();
+            launcher.Setup(l => l.Start(It.IsAny<ProcessStartInfo>())).Returns(process);
+
+            var logger = new FakeLogger<DebugAdapterProxy>();
+
+            var (client, server) = Nerdbank.Streams.FullDuplexStream.CreatePair();
+            var proxy = CreateProxy(launcher.Object, server, logger, output: server);
+
+            var run = proxy.RunAsync(TestContext.Current.CancellationToken);
+            await DebugAdapterProxyHandshakeTests.WriteMessageAsync(client, DebugAdapterProxyHandshakeTests.InitializeRequest);
+            await process.WriteOutputAsync(DebugAdapterProxyHandshakeTests.InitializeResponse);
+
+            // Once the response is relayed, the handshake is done and the proxy loop is running.
+            await DebugAdapterProxyHandshakeTests.ReadMessageAsync(client);
+
+            // The success of a response must be a boolean.
+            await process.WriteOutputAsync("""{"type":"response","command":"evaluate","request_seq":2,"seq":2,"success":"not a boolean"}""");
+
+            await Assert.ThrowsAsync<JsonException>(() => run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+            Assert.Contains(
+                logger.Collector.GetSnapshot(),
+                e => e.Level == LogLevel.Error && e.Message.Contains("Failed to process the") && e.Message.Contains("evaluate"));
+        }
+
         // The version of a file can only be read from files which exist, so use files which do.
         private static readonly FileInfo FakeLldbDap = new FileInfo(Environment.ProcessPath!);
         private static readonly FileInfo FakePython3 = new FileInfo(typeof(DebugAdapterProxyTests).Assembly.Location);
 
-        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger, FileInfo? python3Library = null, FileInfo? lldbDapPath = null, bool withPython3 = true)
+        private static DebugAdapterProxy CreateProxy(IProcessLauncher launcher, Stream input, ILogger<DebugAdapterProxy> logger, FileInfo? python3Library = null, FileInfo? lldbDapPath = null, bool withPython3 = true, Stream? output = null)
             => new DebugAdapterProxy(
                 new LldbDapOptions()
                 {
@@ -184,7 +214,7 @@ namespace ObjcDap.Tests
                 new DebugAdapterOptions()
                 {
                     Input = input,
-                    Output = Stream.Null,
+                    Output = output ?? Stream.Null,
                     Error = Stream.Null,
                 },
                 launcher,

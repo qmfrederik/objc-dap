@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.Threading;
 using Objc.Dap.Protocol;
 using System.Buffers;
@@ -151,12 +151,19 @@ namespace Objc.Dap
                         return;
                     }
 
-                    await Task.WhenAny(
+                    var completed = await Task.WhenAny(
                         this.DapProxyLoopAsync(clientReader, this.serverQueue, ClientToProxy, cancellationToken),
                         this.DapProxyLoopAsync(this.serverQueue, process.StandardInput, ProxyToLldb, cancellationToken),
                         this.DapProxyLoopAsync(lldbReader, this.clientQueue, LldbToProxy, cancellationToken),
                         this.DapProxyLoopAsync(this.clientQueue, this.options.Output, ProxyToClient, cancellationToken),
                         process.StandardError.CopyToAsync(this.options.Error, cancellationToken));
+
+                    // WhenAny does not throw if the first task to complete failed. Observe it, so a failure is logged
+                    // instead of silently ending the session.
+                    await completed;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
                 }
                 catch (Exception ex)
                 {
@@ -265,31 +272,44 @@ namespace Objc.Dap
                 {
                     this.TraceMessage(direction, message.PayloadBytes.Span);
 
-                    var headerAndPayloadBytes = message.HeaderAndPayloadBytes.Span;
-                    var payloadBytes = message.PayloadBytes.Span;
-                    var jsonReader = new Utf8JsonReader(payloadBytes);
-
-                    switch (message.Type)
+                    try
                     {
-                        case ProtocolMessageType.Request:
-                            var request = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Request)!;
-                            this.ProxyRequest(headerAndPayloadBytes, payloadBytes, request, target);
-                            break;
+                        var headerAndPayloadBytes = message.HeaderAndPayloadBytes.Span;
+                        var payloadBytes = message.PayloadBytes.Span;
+                        var jsonReader = new Utf8JsonReader(payloadBytes);
 
-                        case ProtocolMessageType.Response:
-                            var response = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Response)!;
-                            this.ProxyResponse(headerAndPayloadBytes, payloadBytes, response, target);
-                            break;
+                        switch (message.Type)
+                        {
+                            case ProtocolMessageType.Request:
+                                var request = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Request)!;
+                                this.ProxyRequest(headerAndPayloadBytes, payloadBytes, request, target);
+                                break;
 
-                        case ProtocolMessageType.Event:
-                            var @event = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Event)!;
-                            this.ProxyEvent(headerAndPayloadBytes, payloadBytes, @event, target);
-                            break;
+                            case ProtocolMessageType.Response:
+                                var response = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Response)!;
+                                this.ProxyResponse(headerAndPayloadBytes, payloadBytes, response, target);
+                                break;
 
-                        default:
-                            var value = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.ProtocolMessage)!;
-                            this.ProxyMessage(headerAndPayloadBytes, payloadBytes, value, target);
-                            break;
+                            case ProtocolMessageType.Event:
+                                var @event = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.Event)!;
+                                this.ProxyEvent(headerAndPayloadBytes, payloadBytes, @event, target);
+                                break;
+
+                            default:
+                                var value = JsonSerializer.Deserialize(ref jsonReader, DebugAdapterSerializerContext.Default.ProtocolMessage)!;
+                                this.ProxyMessage(headerAndPayloadBytes, payloadBytes, value, target);
+                                break;
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        this.logger.LogError(
+                            ex,
+                            "Failed to process the {Direction} message {Summary}: {Message}",
+                            direction,
+                            MessageSummary.Describe(message.PayloadBytes.Span),
+                            ex.Message);
+                        throw;
                     }
                 }
             }
