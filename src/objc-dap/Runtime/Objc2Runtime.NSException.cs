@@ -39,6 +39,25 @@ namespace Objc.Dap.Runtime
         // The part of the stack searched for the exception record, counting from the caller of objc_exception_throw.
         private const int MaxExceptionSearchBytes = 16 * 1024;
 
+        // On Linux, objc_exception_throw allocates an objc_exception (libobjc2 eh_personality.c,
+        // https://github.com/gnustep/libobjc2/blob/master/eh_personality.c), and passes its _Unwind_Exception header,
+        // which is described by the Itanium C++ ABI (https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html), to the unwinder.
+        // Offset   Field                     Value
+        // 0        handlerSwitchValue        int, followed by the cached landing pad, the next exception and catch_count
+        // 32       unwindHeader              _Unwind_Exception, aligned to 16 bytes
+        // 32       .exception_class          "GNUCOBJC", i.e. EXCEPTION_CLASS('G','N','U','C','O','B','J','C')
+        // 40       .exception_cleanup
+        // 48       .private_1
+        // 56       .private_2
+        // 64       object                    id: the argument of objc_exception_throw, right after the 32 bytes of the header
+        private const ulong ItaniumExceptionClass = 0x474E55434F424A43;
+        private const ulong ObjcExceptionHeaderOffset = 32;
+        private const uint UnwindExceptionSize = 32;
+
+        // The range of addresses which can point to the exception on 64-bit platforms, to skip what is not a pointer.
+        private const ulong MinUserAddress = 0x10000;
+        private const ulong MaxUserAddress = 0x0000_FFFF_FFFF_FFFF;
+
         /// <summary>
         /// Gets a value indicating whether <paramref name="object"/> is an <c>NSException</c>, or an instance of a subclass.
         /// </summary>
@@ -149,13 +168,21 @@ namespace Objc.Dap.Runtime
         }
 
         /// <summary>
-        /// Finds the object thrown by <c>objc_exception_throw</c> on Windows, from the exception record it raises.
+        /// Finds the object thrown by <c>objc_exception_throw</c>, from the exception it raises.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// When nothing catches the exception, the debugger is told about it while it is being raised, when the argument
-        /// of <c>objc_exception_throw</c> is no longer in a register. The exception record is still on the stack though,
-        /// and points to where <c>objc_exception_throw</c> keeps the thrown object. This is how libobjc2 finds the object
-        /// itself, in <c>_objc_unhandled_exception_filter</c>.
+        /// of <c>objc_exception_throw</c> is no longer in a register. On Windows, the exception record is still on the
+        /// stack though, and points to where <c>objc_exception_throw</c> keeps the thrown object. This is how libobjc2
+        /// finds the object itself, in <c>_objc_unhandled_exception_filter</c>.
+        /// </para>
+        /// <para>
+        /// On Linux, <c>objc_exception_throw</c> hands the unwinder an <c>objc_exception</c> (see
+        /// <see cref="TryFindItaniumThrownObject"/>), which the frames of the unwinder keep pointers to. It is freed, but
+        /// not overwritten, once the unwinder gives up, so it is found as well if the process stops after that, e.g. on
+        /// the <c>SIGABRT</c> raised for an uncaught exception.
+        /// </para>
         /// </remarks>
         /// <param name="start">The lowest address to search, usually the stack pointer of the innermost frame.</param>
         /// <param name="end">The address past the range, usually the stack pointer of the caller of <c>objc_exception_throw</c>.</param>
@@ -175,11 +202,27 @@ namespace Objc.Dap.Runtime
             try
             {
                 this.processMemoryReader.ReadExactly(end - (nuint)length, stack);
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
+            {
+                return false;
+            }
 
+            return this.TryFindMsvcThrownObject(stack, out thrown)
+                || this.TryFindItaniumThrownObject(stack, out thrown);
+        }
+
+        // The MSVC exception record, which is how libobjc2 raises exceptions on Windows.
+        private bool TryFindMsvcThrownObject(ReadOnlySpan<byte> stack, out Objc2Object thrown)
+        {
+            thrown = Objc2Object.Null;
+
+            try
+            {
                 // From the caller of objc_exception_throw downwards, as its record is the first one raised.
-                for (int offset = (length - ExceptionRecordMatchSize) & ~(IntPtr.Size - 1); offset >= 0; offset -= IntPtr.Size)
+                for (int offset = (stack.Length - ExceptionRecordMatchSize) & ~(IntPtr.Size - 1); offset >= 0; offset -= IntPtr.Size)
                 {
-                    var record = stack.AsSpan(offset, ExceptionRecordMatchSize);
+                    var record = stack.Slice(offset, ExceptionRecordMatchSize);
 
                     if (BinaryPrimitives.ReadUInt32LittleEndian(record) != MsvcExceptionCode
                         || BinaryPrimitives.ReadUInt32LittleEndian(record.Slice(ExceptionRecordNumberParametersOffset)) < 2
@@ -203,6 +246,62 @@ namespace Objc.Dap.Runtime
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Finds the <c>objc_exception</c> which libobjc2 raises on Linux, by looking for pointers to it.
+        /// </summary>
+        /// <remarks>
+        /// The unwinder keeps pointers to the <c>_Unwind_Exception</c> header, and <c>objc_exception_throw</c> to the
+        /// <c>objc_exception</c> it allocated, which is what it frees if nothing catches the exception. The header is
+        /// recognized by its exception class, and is followed by the thrown object.
+        /// </remarks>
+        private bool TryFindItaniumThrownObject(ReadOnlySpan<byte> stack, out Objc2Object thrown)
+        {
+            thrown = Objc2Object.Null;
+
+            var seen = new HashSet<ulong>();
+
+            // From the caller of objc_exception_throw downwards, to be consistent with the other platforms.
+            for (int offset = stack.Length - IntPtr.Size; offset >= 0; offset -= IntPtr.Size)
+            {
+                var candidate = BinaryPrimitives.ReadUInt64LittleEndian(stack.Slice(offset));
+
+                // Most of the stack isn't a pointer, and reading memory which isn't mapped is expensive.
+                if (candidate < MinUserAddress || candidate > MaxUserAddress || !this.processMemoryReader.IsAligned(candidate) || !seen.Add(candidate))
+                {
+                    continue;
+                }
+
+                var @object = this.TryReadThrownObjectAddress(candidate) ?? this.TryReadThrownObjectAddress(candidate + ObjcExceptionHeaderOffset);
+
+                if (@object is ulong address)
+                {
+                    thrown = this.ReadObject((nuint)address);
+                    return thrown != Objc2Object.Null;
+                }
+            }
+
+            return false;
+        }
+
+        // Reads the thrown object from the _Unwind_Exception header at the address, if there is one.
+        private ulong? TryReadThrownObjectAddress(ulong header)
+        {
+            try
+            {
+                if (this.processMemoryReader.ReadUInt64LittleEndian((nuint)header) != ItaniumExceptionClass)
+                {
+                    return null;
+                }
+
+                var @object = this.processMemoryReader.ReadUInt64LittleEndian((nuint)header + UnwindExceptionSize);
+                return @object == 0 ? null : @object;
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
+            {
+                return null;
+            }
         }
     }
 }

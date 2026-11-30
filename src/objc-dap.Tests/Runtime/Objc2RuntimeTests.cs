@@ -696,6 +696,36 @@ namespace ObjcDap.Tests.Runtime
             Assert.Empty(exceptions);
         }
 
+        [LinuxTheory]
+        [InlineData("handler")]
+        [InlineData("abort")]
+        public void ObjcRuntime_CanFindThrownObject(string mode)
+        {
+            Dictionary<string, ulong> addresses = new Dictionary<string, ulong>();
+            var found = false;
+
+            foreach ((var runtime, var name, var address) in this.ReadLines(nameof(ObjcRuntime_CanFindThrownObject), mode))
+            {
+                addresses.Add(name, address);
+
+                // The runtime can only read the process while the line it was created for is being processed.
+                if (name != "throwFrame")
+                {
+                    continue;
+                }
+
+                Assert.True(runtime.TryFindThrownObject((nuint)addresses["innermost"], (nuint)addresses["throwFrame"], out var thrown));
+                Assert.Equal(addresses["exception"], (ulong)thrown.Address);
+                Assert.Equal("MyException", runtime.TryReadException(thrown)?.Name);
+
+                // Nothing was thrown in the part of the stack which doesn't belong to the throw.
+                Assert.False(runtime.TryFindThrownObject((nuint)addresses["throwFrame"], (nuint)addresses["throwFrame"] + 0x1000, out _));
+                found = true;
+            }
+
+            Assert.True(found);
+        }
+
         [Fact]
         public void ObjcRuntime_NullAndSmallObjects_AreNotExceptions()
         {
@@ -721,7 +751,7 @@ namespace ObjcDap.Tests.Runtime
             Assert.Throws<ArgumentNullException>(() => runtime.GetInstanceVariables(null!));
         }
 
-        private IEnumerable<(Objc2Runtime runtime, string variableName, ulong adddress)> ReadLines(string testName)
+        private IEnumerable<(Objc2Runtime runtime, string variableName, ulong adddress)> ReadLines(string testName, params string[] arguments)
         {
             var psi = new ProcessStartInfo()
             {
@@ -730,6 +760,11 @@ namespace ObjcDap.Tests.Runtime
                 RedirectStandardOutput = true,
                 CreateNoWindow = true,
             };
+
+            foreach (var argument in arguments)
+            {
+                psi.ArgumentList.Add(argument);
+            }
 
             var process = Process.Start(psi);
             Assert.NotNull(process);
