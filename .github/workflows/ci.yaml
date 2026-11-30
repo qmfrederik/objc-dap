@@ -142,6 +142,9 @@ jobs:
     env:
       CLANG_VERSION: 23
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+      # The container runs as root, but its home directory, where pip caches packages, belongs to the runner's user.
+      # Each run starts with a fresh container, so the cache would not be reused anyway.
+      PIP_NO_CACHE_DIR: 1
     container:
       image: ${{ matrix.image }}
     strategy:
