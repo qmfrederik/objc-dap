@@ -84,12 +84,15 @@ namespace ObjcDap.Tests
         {
             var task =
                 this.Proxy.RunAsync(cancellationToken)
-                .ContinueWith(_ =>
-                {
-                    this.clientStream.Dispose();
-                    host.Stop();
-                },
-                cancellationToken);
+                .ContinueWith(
+                    _ =>
+                    {
+                        this.clientStream.Dispose();
+                        host.Stop();
+                    },
+                    cancellationToken,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
             host.Run();
 
             return task;

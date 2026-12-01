@@ -112,9 +112,28 @@ namespace ObjcDap.Tests
             var (client, proxy) = CreateProxy(launcher.Object);
 
             var run = proxy.RunAsync(TestContext.Current.CancellationToken);
-            client.Dispose();
+            await client.DisposeAsync();
 
             await run.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        }
+
+        [Fact]
+        public async Task LldbDapNotFound_RunFailsWithoutStartingIt()
+        {
+            var launcher = new Mock<IProcessLauncher>(MockBehavior.Strict);
+            var proxy = new DebugAdapterProxy(
+                new LldbDapOptions(),
+                new DebugAdapterOptions()
+                {
+                    Input = Stream.Null,
+                    Output = Stream.Null,
+                    Error = Stream.Null,
+                },
+                launcher.Object,
+                NullLogger<DebugAdapterProxy>.Instance);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => proxy.RunAsync(TestContext.Current.CancellationToken));
+            Assert.Contains("lldb-dap was not found", exception.Message);
         }
 
         private static (Stream Client, DebugAdapterProxy Proxy) CreateProxy(IProcessLauncher launcher, string? python3RuntimeName = null)

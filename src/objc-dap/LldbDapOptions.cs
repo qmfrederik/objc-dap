@@ -6,9 +6,9 @@
     public class LldbDapOptions
     {
         /// <summary>
-        /// Gets or sets the path to the <c>lldb-dap</c> executable.
+        /// Gets or sets the path to the <c>lldb-dap</c> executable, or <see langword="null"/> if it was not found.
         /// </summary>
-        public FileInfo LldbDapPath { get; set; }
+        public FileInfo? LldbDapPath { get; set; }
 
         /// <summary>
         /// Gets or sets the version of <c>lldb-dap</c>, if it could be determined.

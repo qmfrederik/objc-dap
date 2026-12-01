@@ -10,7 +10,7 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install Conan
@@ -45,11 +45,11 @@ jobs:
             llvm: 22.1.8
             publish: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             10.0.x
@@ -142,6 +142,9 @@ jobs:
     env:
       CLANG_VERSION: 23
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+      # The container runs as root, but its home directory, where pip caches packages, belongs to the runner's user.
+      # Each run starts with a fresh container, so the cache would not be reused anyway.
+      PIP_NO_CACHE_DIR: 1
     container:
       image: ${{ matrix.image }}
     strategy:
@@ -176,7 +179,7 @@ jobs:
           update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-${CLANG_VERSION} 100
         if: matrix.family == 'ubuntu'
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             10.0.x
@@ -184,7 +187,7 @@ jobs:
         run: |
           clang --version
           cmake --version
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install conan
@@ -221,8 +224,10 @@ jobs:
           dotnet run -- tool-version
         working-directory: src/objc-dap
       - name: Test objc-dap
+        # In a container, github.workspace is the path on the host. $GITHUB_WORKSPACE is the path in the container,
+        # which is where the upload step looks for the results.
         run: |
-          dotnet test --results-directory "${{ github.workspace }}/TestResults" --report-xunit-html --report-xunit-trx
+          dotnet test --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-html --report-xunit-trx
         working-directory: src
       - name: Upload test results
         if: ${{ !cancelled() }}

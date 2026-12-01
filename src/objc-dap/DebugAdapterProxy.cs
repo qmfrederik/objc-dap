@@ -63,7 +63,7 @@ namespace Objc.Dap
         /// the process when a Python library path is provided.</remarks>
         /// <param name="cancellationToken">Token used to cancel asynchronous stream forwarding operations.</param>
         /// <returns>A task that represents the asynchronous execution of the process and stream forwarding pipeline.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the LLDB DAP process cannot be started.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when <c>lldb-dap</c> was not found, or the LLDB DAP process cannot be started.</exception>
         public Task RunAsync(CancellationToken cancellationToken)
         {
             // This method runs synchronously to ensure any errors are propagated to the caller immediately.
@@ -74,7 +74,14 @@ namespace Objc.Dap
                 ThisAssembly.AssemblyConfiguration);
             this.LogTools();
 
-            var startInfo = new ProcessStartInfo(this.lldbDapOptions.LldbDapPath.FullName)
+            if (this.lldbDapOptions.LldbDapPath is not FileInfo lldbDapPath)
+            {
+                var message = "lldb-dap was not found. Install LLVM, or set its path with --lldb-dap-path or the LLDB_DAP_PATH environment variable.";
+                this.logger.LogError("{Message}", message);
+                throw new InvalidOperationException(message);
+            }
+
+            var startInfo = new ProcessStartInfo(lldbDapPath.FullName)
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -102,7 +109,7 @@ namespace Objc.Dap
 
             this.logger.LogInformation("Started {FileName} with process ID {ProcessId}.", startInfo.FileName, process.Id);
 
-            return RunLoopAsync(process, cancellationToken);
+            return RunLoopAsync(process, lldbDapPath, cancellationToken);
         }
 
         // Logs the files lldb-dap depends on, to help troubleshooting when it cannot be started. Called before
@@ -134,7 +141,7 @@ namespace Objc.Dap
                 FileVersionInfo.GetVersionInfo(file.FullName).ToVersion());
         }
 
-        private async Task RunLoopAsync(IProcess process, CancellationToken cancellationToken)
+        private async Task RunLoopAsync(IProcess process, FileInfo lldbDapPath, CancellationToken cancellationToken)
         {
             using (process)
             {
@@ -145,7 +152,7 @@ namespace Objc.Dap
 
                 try
                 {
-                    var handshakeOk = await this.HandshakeAsync(process, clientReader, lldbReader, exitLogged, cancellationToken);
+                    var handshakeOk = await this.HandshakeAsync(process, lldbDapPath, clientReader, lldbReader, exitLogged, cancellationToken);
                     if (!handshakeOk)
                     {
                         return;
