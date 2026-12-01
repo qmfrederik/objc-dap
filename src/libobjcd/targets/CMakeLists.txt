@@ -35,6 +35,10 @@ add_executable(SimpleTarget_CanReadInstanceVariables SimpleTarget_CanReadInstanc
 target_compile_options(SimpleTarget_CanReadInstanceVariables PRIVATE -O0)
 target_link_libraries(SimpleTarget_CanReadInstanceVariables PRIVATE gnustep::gnustep)
 
+add_executable(SimpleTarget_ThrowsException SimpleTarget_ThrowsException.m)
+target_compile_options(SimpleTarget_ThrowsException PRIVATE -O0)
+target_link_libraries(SimpleTarget_ThrowsException PRIVATE gnustep::gnustep)
+
 add_executable(ObjcRuntime_CanReadStrings ObjcRuntime_CanReadStrings.m)
 target_compile_options(ObjcRuntime_CanReadStrings PRIVATE -O0)
 target_link_libraries(ObjcRuntime_CanReadStrings PRIVATE gnustep::gnustep)

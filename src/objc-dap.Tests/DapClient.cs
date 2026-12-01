@@ -16,18 +16,41 @@ namespace ObjcDap.Tests
     {
         private readonly ITestOutputHelper outputHelper;
         private readonly MonitoringStream clientStream;
-        private readonly Stream serverStream;
-        private readonly MonitoringStream errorStream;
+        private readonly MonitoringStream clientOutputStream;
+        private readonly Stream? serverStream;
+        private readonly MonitoringStream? errorStream;
         private readonly DebugProtocolHost host;
-        private readonly ServiceProvider provider;
+        private readonly ServiceProvider? provider;
+        private readonly Process? nativeProcess;
 
-        public DapClient(ITestOutputHelper testOutputHelper)
+        /// <param name="useNativeLldbDap">
+        /// Talk to the native <c>lldb-dap</c> directly, without objc-dap in between. Used by the macOS conformance tests.
+        /// </param>
+        public DapClient(ITestOutputHelper testOutputHelper, bool useNativeLldbDap = false)
         {
             this.outputHelper = testOutputHelper;
 
-            (var rawClientStream, this.serverStream) = FullDuplexStream.CreatePair();
-            this.clientStream = new MonitoringStream(rawClientStream);
-            this.errorStream = new MonitoringStream(Stream.Null);
+            if (useNativeLldbDap)
+            {
+                this.nativeProcess = StartNativeLldbDap();
+                this.nativeProcess.ErrorDataReceived += (_, e) =>
+                {
+                    if (e.Data is not null)
+                    {
+                        this.outputHelper.WriteLine("[DAP Error] " + e.Data);
+                    }
+                };
+                this.nativeProcess.BeginErrorReadLine();
+                this.clientStream = new MonitoringStream(this.nativeProcess.StandardOutput.BaseStream);
+                this.clientOutputStream = new MonitoringStream(this.nativeProcess.StandardInput.BaseStream);
+            }
+            else
+            {
+                (var rawClientStream, this.serverStream) = FullDuplexStream.CreatePair();
+                this.clientStream = new MonitoringStream(rawClientStream);
+                this.clientOutputStream = this.clientStream;
+                this.errorStream = new MonitoringStream(Stream.Null);
+            }
 
             this.clientStream.DidReadAny += (sender, e) =>
             {
@@ -35,19 +58,24 @@ namespace ObjcDap.Tests
                 this.outputHelper.WriteLine("[DAP Input] " + Encoding.UTF8.GetString(e));
             };
 
-            this.clientStream.DidWriteAny += (sender, e) =>
+            this.clientOutputStream.DidWriteAny += (sender, e) =>
             {
                 Debug.WriteLine("[DAP Output] " + Encoding.UTF8.GetString(e));
                 this.outputHelper.WriteLine("[DAP Output] " + Encoding.UTF8.GetString(e));
             };
 
-            this.errorStream.DidWriteAny += (sender, e) =>
+            this.host = new DebugProtocolHost(this.clientOutputStream, this.clientStream, registerStandardHandlers: false);
+
+            if (this.nativeProcess is not null)
+            {
+                return;
+            }
+
+            this.errorStream!.DidWriteAny += (sender, e) =>
             {
                 Debug.WriteLine("[DAP Error] " + Encoding.UTF8.GetString(e));
                 this.outputHelper.WriteLine("[DAP Error] " + Encoding.UTF8.GetString(e));
             };
-
-            this.host = new DebugProtocolHost(this.clientStream, this.clientStream, registerStandardHandlers: false);
 
             var services = new ServiceCollection();
             services.AddLogging(s => s.AddXUnit(this.outputHelper));
@@ -67,8 +95,8 @@ namespace ObjcDap.Tests
             services.AddSingleton<PythonLocator>();
             services.AddSingleton(new DebugAdapterOptions()
             {
-                Input = this.serverStream,
-                Output = this.serverStream,
+                Input = this.serverStream!,
+                Output = this.serverStream!,
                 Error = this.errorStream,
             });
 
@@ -77,13 +105,45 @@ namespace ObjcDap.Tests
             this.Proxy = this.provider.GetRequiredService<DebugAdapterProxy>();
         }
 
-        public DebugAdapterProxy Proxy { get; private set; }
+        // Null when talking to the native lldb-dap.
+        public DebugAdapterProxy? Proxy { get; private set; }
         public DebugProtocolHost Host => this.host;
+
+        private static Process StartNativeLldbDap()
+        {
+            var path = Environment.GetEnvironmentVariable("LLDB_DAP_PATH");
+
+            if (string.IsNullOrEmpty(path))
+            {
+                // The one of the Xcode command line tools.
+                using var xcrun = Process.Start(new ProcessStartInfo("xcrun", ["--find", "lldb-dap"])
+                {
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                }) ?? throw new InvalidOperationException("Could not start xcrun. Set LLDB_DAP_PATH to the native lldb-dap executable.");
+                path = xcrun.StandardOutput.ReadToEnd().Trim();
+                xcrun.WaitForExit();
+            }
+
+            return Process.Start(new ProcessStartInfo(path)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            }) ?? throw new InvalidOperationException($"Could not start {path}.");
+        }
 
         public Task RunAsync(CancellationToken cancellationToken)
         {
+            if (this.nativeProcess is not null)
+            {
+                this.host.Run();
+                return this.WaitForNativeLldbAsync(cancellationToken);
+            }
+
             var task =
-                this.Proxy.RunAsync(cancellationToken)
+                this.Proxy!.RunAsync(cancellationToken)
                 .ContinueWith(
                     _ =>
                     {
@@ -96,6 +156,18 @@ namespace ObjcDap.Tests
             host.Run();
 
             return task;
+        }
+
+        private async Task WaitForNativeLldbAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await this.nativeProcess!.WaitForExitAsync(cancellationToken);
+            }
+            finally
+            {
+                this.host.Stop();
+            }
         }
 
         public Task<TEvent> WaitForEventAsync<TEvent>()
@@ -116,7 +188,42 @@ namespace ObjcDap.Tests
         public Task<StoppedEvent> LaunchProgramAndRunToBreakpointAsync(string program, string file, int line, CancellationToken cancellationToken)
             => this.LaunchProgramAndRunToBreakpointAsync(program, file, line, null, cancellationToken);
 
-        public async Task<StoppedEvent> LaunchProgramAndRunToBreakpointAsync(string program, string file, int line, IReadOnlyList<string>? programArgs, CancellationToken cancellationToken)
+        public Task<StoppedEvent> LaunchProgramAndRunToBreakpointAsync(string program, string file, int line, IReadOnlyList<string>? programArgs, CancellationToken cancellationToken)
+            => this.LaunchProgramAndRunToStopAsync(
+                program,
+                programArgs,
+                () => this.Host.SendRequestSync(
+                    new SetBreakpointsRequest()
+                    {
+                        Source = new Source()
+                        {
+                            Path = TestAssets.GetSourcePath(file),
+                        },
+                        Breakpoints = new List<SourceBreakpoint>()
+                        {
+                            new SourceBreakpoint() { Line = line },
+                        }
+                    }),
+                cancellationToken);
+
+        /// <summary>
+        /// Launches a program and runs it until it stops, for example because of an exception.
+        /// </summary>
+        /// <param name="exceptionFilters">The exception breakpoint filters to enable, such as <c>objc_throw</c>.</param>
+        public Task<StoppedEvent> LaunchProgramAndRunToExceptionAsync(string program, IReadOnlyList<string>? programArgs, IReadOnlyList<string> exceptionFilters, CancellationToken cancellationToken)
+            => this.LaunchProgramAndRunToStopAsync(
+                program,
+                programArgs,
+                () =>
+                {
+                    if (exceptionFilters.Count > 0)
+                    {
+                        this.Host.SendRequestSync(new SetExceptionBreakpointsRequest() { Filters = exceptionFilters.ToList() });
+                    }
+                },
+                cancellationToken);
+
+        private async Task<StoppedEvent> LaunchProgramAndRunToStopAsync(string program, IReadOnlyList<string>? programArgs, Action configureBreakpoints, CancellationToken cancellationToken)
         {
             var initializeResponse = this.Host.SendRequestSync(
                 new InitializeRequest()
@@ -141,27 +248,16 @@ namespace ObjcDap.Tests
                         // personality() syscall, which is blocked in the default Docker seccomp profile.
                         DisableAslr = false,
                         // Prevents lldb from blocking on debuginfod lookups when the server is unreachable.
-                        InitCommands = new[] { "settings clear plugin.symbol-locator.debuginfod.server-urls" },
+                        InitCommands = OperatingSystem.IsLinux() ? new[] { "settings clear plugin.symbol-locator.debuginfod.server-urls" } : null,
                     }
                 },
                 (a) => { },
                 cancellationToken: TestContext.Current.CancellationToken);
 
             await initialized.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-            var breakpointResponse = this.Host.SendRequestSync(
-                new SetBreakpointsRequest()
-                {
-                    Source = new Source()
-                    {
-                        Path = TestAssets.GetSourcePath(file),
-                    },
-                    Breakpoints = new List<SourceBreakpoint>()
-                    {
-                            new SourceBreakpoint() { Line = line },
-                    }
-                });
+            configureBreakpoints();
 
-            // Send the configuration done request and wait for the program to stop at the breakpoint.
+            // Send the configuration done request and wait for the program to stop.
             var stopped = this.WaitForEventAsync<StoppedEvent>();
 
             this.Host.SendRequestSync(new ConfigurationDoneRequest());
@@ -195,10 +291,21 @@ namespace ObjcDap.Tests
 
         public void Dispose()
         {
-            this.errorStream.Dispose();
-            this.serverStream.Dispose();
+            if (this.nativeProcess is not null && !this.nativeProcess.HasExited)
+            {
+                this.nativeProcess.Kill(entireProcessTree: true);
+            }
+
+            this.errorStream?.Dispose();
+            this.serverStream?.Dispose();
             this.clientStream.Dispose();
-            this.provider.Dispose();
+            if (this.clientOutputStream != this.clientStream)
+            {
+                this.clientOutputStream.Dispose();
+            }
+
+            this.provider?.Dispose();
+            this.nativeProcess?.Dispose();
         }
     }
 }
