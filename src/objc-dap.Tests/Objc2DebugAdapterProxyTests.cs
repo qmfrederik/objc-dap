@@ -3,7 +3,7 @@ using Objc.Dap;
 
 namespace ObjcDap.Tests
 {
-    public class Objc2DebugAdapterProxyTests
+    public partial class Objc2DebugAdapterProxyTests
     {
         private readonly ITestOutputHelper outputHelper;
 
