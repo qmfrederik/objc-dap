@@ -35,5 +35,11 @@ namespace ObjcDap.Tests
         /// </summary>
         [JsonProperty("disableASLR", NullValueHandling = NullValueHandling.Ignore)]
         public bool? DisableAslr { get; set; }
+
+        /// <summary>
+        /// Gets or sets the environment variables of the program, as <c>NAME=VALUE</c>.
+        /// </summary>
+        [JsonProperty("env", NullValueHandling = NullValueHandling.Ignore)]
+        public IReadOnlyList<string>? Environment { get; set; }
     }
 }

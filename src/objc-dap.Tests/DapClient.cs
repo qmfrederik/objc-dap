@@ -210,7 +210,8 @@ namespace ObjcDap.Tests
         /// Launches a program and runs it until it stops, for example because of an exception.
         /// </summary>
         /// <param name="exceptionFilters">The exception breakpoint filters to enable, such as <c>objc_throw</c>.</param>
-        public Task<StoppedEvent> LaunchProgramAndRunToExceptionAsync(string program, IReadOnlyList<string>? programArgs, IReadOnlyList<string> exceptionFilters, CancellationToken cancellationToken)
+        /// <param name="environment">The environment variables of the program, as <c>NAME=VALUE</c>.</param>
+        public Task<StoppedEvent> LaunchProgramAndRunToExceptionAsync(string program, IReadOnlyList<string>? programArgs, IReadOnlyList<string> exceptionFilters, IReadOnlyList<string>? environment, CancellationToken cancellationToken)
             => this.LaunchProgramAndRunToStopAsync(
                 program,
                 programArgs,
@@ -221,9 +222,10 @@ namespace ObjcDap.Tests
                         this.Host.SendRequestSync(new SetExceptionBreakpointsRequest() { Filters = exceptionFilters.ToList() });
                     }
                 },
-                cancellationToken);
+                cancellationToken,
+                environment);
 
-        private async Task<StoppedEvent> LaunchProgramAndRunToStopAsync(string program, IReadOnlyList<string>? programArgs, Action configureBreakpoints, CancellationToken cancellationToken)
+        private async Task<StoppedEvent> LaunchProgramAndRunToStopAsync(string program, IReadOnlyList<string>? programArgs, Action configureBreakpoints, CancellationToken cancellationToken, IReadOnlyList<string>? environment = null)
         {
             var initializeResponse = this.Host.SendRequestSync(
                 new InitializeRequest()
@@ -243,6 +245,7 @@ namespace ObjcDap.Tests
                     Args = {
                         Program = TestAssets.GetTargetPath(program),
                         ProgramArgs = programArgs,
+                        Environment = environment,
                         StopOnEntry = false,
                         // Don't disable ASLR. Disabling it requires the
                         // personality() syscall, which is blocked in the default Docker seccomp profile.

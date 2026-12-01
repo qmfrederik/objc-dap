@@ -677,6 +677,10 @@ namespace ObjcDap.Tests.Runtime
 
                 Assert.Equal(expected != null, runtime.IsException(objcValue));
 
+                // Probing an address, e.g. the value of a register, gives the same answer.
+                Assert.Equal(expected != null ? (nuint)address : null, runtime.TryReadExceptionObject((nuint)address)?.Address);
+                Assert.Null(runtime.TryReadExceptionObject((nuint)address + 1));
+
                 if (expected == null)
                 {
                     Assert.Null(info);
@@ -696,19 +700,15 @@ namespace ObjcDap.Tests.Runtime
             Assert.Empty(exceptions);
         }
 
-        // On Windows, an uncaught exception ends the process through the unhandled exception filter, not SIGABRT.
-        public static TheoryData<string> ThrownObjectModes => OperatingSystem.IsWindows()
-            ? new TheoryData<string>("handler")
-            : new TheoryData<string>("handler", "abort");
-
-        [Theory]
-        [MemberData(nameof(ThrownObjectModes))]
-        public void ObjcRuntime_CanFindThrownObject(string mode)
+        // On Linux, the exception is found from the registers of objc_exception_throw instead, which only a debugger can
+        // recover; see SimpleTarget_ThrowsException_UnhandledExceptionIsDescribed.
+        [WindowsFact]
+        public void ObjcRuntime_CanFindThrownObject()
         {
             Dictionary<string, ulong> addresses = new Dictionary<string, ulong>();
             var found = false;
 
-            foreach ((var runtime, var name, var address) in this.ReadLines(nameof(ObjcRuntime_CanFindThrownObject), mode))
+            foreach ((var runtime, var name, var address) in this.ReadLines(nameof(ObjcRuntime_CanFindThrownObject)))
             {
                 addresses.Add(name, address);
 
@@ -741,6 +741,8 @@ namespace ObjcDap.Tests.Runtime
             Assert.False(runtime.IsException(new Objc2Object() { Address = 0x3 }));
             Assert.Null(runtime.TryReadException(Objc2Object.Null));
             Assert.False(runtime.TryFindThrownObject(0, 0x1000, out _));
+            Assert.Null(runtime.TryReadExceptionObject(0));
+            Assert.Null(runtime.TryReadExceptionObject(0x5));
         }
 
         [Fact]
