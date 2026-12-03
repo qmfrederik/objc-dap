@@ -20,6 +20,9 @@ namespace Objc.Dap
 
         public int NamedVariables { get; init; }
 
+        // Discards the children lldb-dap reports. Expanding a nil pointer crashes lldb-dap.
+        public bool DiscardChildren { get; init; }
+
         public void ApplyTo(Variable variable)
         {
             variable.Type = this.Type ?? variable.Type;
@@ -31,6 +34,12 @@ namespace Objc.Dap
                 variable.VariablesReference = this.VariablesReference;
                 variable.IndexedVariables = this.IndexedVariables;
                 variable.NamedVariables = this.NamedVariables;
+            }
+            else if (this.DiscardChildren)
+            {
+                variable.VariablesReference = 0;
+                variable.IndexedVariables = 0;
+                variable.NamedVariables = 0;
             }
         }
 
@@ -45,6 +54,12 @@ namespace Objc.Dap
                 body.VariablesReference = this.VariablesReference;
                 body.IndexedVariables = this.IndexedVariables;
                 body.NamedVariables = this.NamedVariables;
+            }
+            else if (this.DiscardChildren)
+            {
+                body.VariablesReference = 0;
+                body.IndexedVariables = 0;
+                body.NamedVariables = 0;
             }
         }
     }

@@ -504,6 +504,35 @@ namespace ObjcDap.Tests
             }
         }
 
+        [Fact]
+        public async Task SimpleTarget_NilObjectPointers_HaveNoChildren()
+        {
+            using (var client = new DapClient<Objc2DebugAdapterProxy>(outputHelper))
+            {
+                var task = client.RunAsync(TestContext.Current.CancellationToken);
+                var stoppedDetails = await client.LaunchProgramAndRunToBreakpointAsync(
+                    program: "SimpleTarget_CanReadUninitializedVariables",
+                    file: "SimpleTarget_CanReadUninitializedVariables.m",
+                    line: 22,
+                    programArgs: ["0"],
+                    cancellationToken: TestContext.Current.CancellationToken);
+
+                // The target zeroes the stack, so the variables are nil. Expanding a nil pointer crashes lldb-dap.
+                var variables = await client.GetStackVariablesAsync(stoppedDetails.ThreadId!.Value, TestContext.Current.CancellationToken);
+
+                foreach (var name in new[] { "string", "dictionary", "array" })
+                {
+                    var variable = variables.Single(v => v.Name == name);
+                    Assert.StartsWith("0x0000000000000000", variable.Value);
+                    Assert.Equal(0, variable.VariablesReference);
+                }
+
+                client.Host.SendRequestSync(new DisconnectRequest());
+
+                await task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+            }
+        }
+
         private static EvaluateArguments.ContextValue ToContext(string context) => context switch
         {
             "hover" => EvaluateArguments.ContextValue.Hover,
