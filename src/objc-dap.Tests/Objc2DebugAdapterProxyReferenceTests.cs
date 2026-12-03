@@ -135,6 +135,17 @@ namespace ObjcDap.Tests
         }
 
         [Fact]
+        public void VariablesResponse_NilObjectPointer_HasNoChildren()
+        {
+            var harness = new Harness();
+
+            harness.Send("""{"seq":2,"type":"response","request_seq":7,"success":true,"command":"variables","body":{"variables":[{"name":"str","type":"NSString *","value":"0x0000000000000000","variablesReference":4}]}}""");
+
+            var response = Assert.IsType<VariablesResponse>(Assert.Single(harness.Forwarded).Payload);
+            Assert.Equal(0, Assert.Single(response.Body.Variables).VariablesReference);
+        }
+
+        [Fact]
         public void Request_DeserializesCommand()
         {
             var request = JsonSerializer.Deserialize(
@@ -204,6 +215,7 @@ namespace ObjcDap.Tests
                 {
                     ProtocolMessageType.Request => JsonSerializer.Deserialize(json, DebugAdapterSerializerContext.Default.Request)!,
                     ProtocolMessageType.Event => JsonSerializer.Deserialize(json, DebugAdapterSerializerContext.Default.Event)!,
+                    ProtocolMessageType.Response => JsonSerializer.Deserialize(json, DebugAdapterSerializerContext.Default.Response)!,
                     _ => protocolMessage,
                 };
 
