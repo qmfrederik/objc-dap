@@ -16,6 +16,10 @@ __attribute__((noinline)) static void poisonStack(uint64_t pattern, int useOwnAd
 
 __attribute__((noinline)) static void run(void)
 {
+    // The top of this frame overlaps what poisonStack leaves behind (its saved registers), which is not the pattern.
+    // The padding keeps the variables below it, where the stack holds the pattern.
+    volatile uint64_t padding[4];
+    (void)padding;
     NSString* string;
     NSDictionary* dictionary;
     NSArray* array;

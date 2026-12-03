@@ -188,7 +188,7 @@ namespace Objc.Dap
             {
                 if (address == 0)
                 {
-                    description = new Objc2ObjectDescription() { Type = "Class", Value = "nil" };
+                    description = new Objc2ObjectDescription() { Type = "Class", Value = "nil", DiscardChildren = true };
                 }
                 else if (this.runtime.TryReadClass((nuint)address, out var @class))
                 {
@@ -201,6 +201,12 @@ namespace Objc.Dap
             if (!type.EndsWith(" *"))
             {
                 return false;
+            }
+
+            if (address == 0)
+            {
+                description = new Objc2ObjectDescription() { DiscardChildren = true };
+                return true;
             }
 
             var @object = this.runtime.ReadObject((nuint)address);
